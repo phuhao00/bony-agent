@@ -90,8 +90,19 @@ export async function POST(req: NextRequest) {
     }
     if (!resp.ok || !resp.body) {
       const errText = await resp.text().catch(() => "Unknown error");
+      let detail = (errText || "").trim() || `Backend error: ${resp.status}`;
+      try {
+        const parsed = JSON.parse(errText) as { detail?: unknown; error?: unknown };
+        if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+          detail = parsed.detail.trim();
+        } else if (typeof parsed.error === "string" && parsed.error.trim()) {
+          detail = parsed.error.trim();
+        }
+      } catch {
+        /* keep raw text */
+      }
       return new Response(
-        JSON.stringify({ error: `Backend error: ${resp.status}`, detail: errText }),
+        JSON.stringify({ error: detail, detail }),
         { status: resp.status, headers: { "Content-Type": "application/json" } },
       );
     }

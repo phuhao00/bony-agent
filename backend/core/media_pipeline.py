@@ -171,7 +171,6 @@ def run_media_pipeline_research(
     """
     对流水线 goal（或自定义 query）做一次调研，写入 metadata
     （research_history、last_research_artifact）；若任务带 trace_id 则追加 trace 事件。
-    backend: auto | builtin | hermes | openclaw
     """
     task = task_manager.get_task(task_id)
     if not task:
@@ -190,68 +189,15 @@ def run_media_pipeline_research(
     if isinstance(raw_tid, str) and raw_tid.strip():
         trace_id = raw_tid.strip()
 
-    from services.hermes_runtime import resolve_research_backend
+    chosen_backend = "builtin"
+    from utils.simple_ddg_search import ddg_html_search_research_artifact
 
-    chosen_backend = resolve_research_backend(backend)
-    artifact: Dict[str, Any]
-
-    if chosen_backend == "hermes":
-        try:
-            from tools.hermes_tools import hermes_research_artifact
-
-            artifact = hermes_research_artifact(q)
-        except Exception as exc:
-            import logging
-
-            logging.getLogger("media_pipeline").warning(
-                "Hermes research failed, falling back to DuckDuckGo: %s", exc
-            )
-            chosen_backend = "builtin"
-            from utils.simple_ddg_search import ddg_html_search_research_artifact
-
-            artifact = ddg_html_search_research_artifact(
-                q,
-                max_results=max_results,
-                region=region or "",
-                trace_id=trace_id,
-            )
-    elif chosen_backend == "openclaw":
-        try:
-            from tools.lobster_tools import send_task_to_openclaw
-
-            raw = send_task_to_openclaw.invoke({"task": f"Research: {q}", "node_id": "auto"})
-            artifact = {
-                "id": f"openclaw-{abs(hash(q)) % 10**10}",
-                "query": q,
-                "source": "openclaw",
-                "items": [{"title": "OpenClaw research", "snippet": str(raw)[:4000], "url": ""}],
-                "summary": str(raw)[:4000],
-                "raw": {"ok": True, "backend": "openclaw", "text": str(raw)},
-            }
-        except Exception as exc:
-            import logging
-
-            logging.getLogger("media_pipeline").warning(
-                "OpenClaw research failed, falling back to DuckDuckGo: %s", exc
-            )
-            chosen_backend = "builtin"
-            from utils.simple_ddg_search import ddg_html_search_research_artifact
-
-            artifact = ddg_html_search_research_artifact(
-                q,
-                max_results=max_results,
-                region=region or "",
-                trace_id=trace_id,
-            )
-    else:
-        from utils.simple_ddg_search import ddg_html_search_research_artifact
-
-        artifact = ddg_html_search_research_artifact(
-            q,
-            max_results=max_results,
-            region=region or "",
-            trace_id=trace_id,
-        )
+    artifact = ddg_html_search_research_artifact(
+        q,
+        max_results=max_results,
+        region=region or "",
+        trace_id=trace_id,
+    )
 
     history: List[Dict[str, Any]] = list(md.get("research_history") or [])
     history.append(

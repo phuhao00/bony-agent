@@ -5,9 +5,6 @@ import { ChatNewSessionButton } from "@/app/components/ChatNewSessionButton";
 import { TaskRunningIndicator } from "@/components/TaskRunningIndicator";
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
 import { ChatConversationPrefsCards } from "@/components/ChatConversationPrefsCards";
-import { ChatWorkspaceContextStrip } from "@/components/ChatWorkspaceContextStrip";
-import { ChatWorkspaceFilesPanel } from "@/components/ChatWorkspaceFilesPanel";
-import { ClaudeCodePermissionBanner } from "@/components/ClaudeCodePermissionBanner";
 import { MarkdownSummaryPreview } from "@/components/MarkdownSummaryPreview";
 import {
     MoodPermissionDropdown,
@@ -15,11 +12,9 @@ import {
     patchCompanionMoodPermission,
     type MoodPermission,
 } from "@/components/MoodPermissionDropdown";
-import { WorkspaceAttachedChips } from "@/components/WorkspaceAttachedChips";
 import { useChatSession } from "@/contexts/ChatSessionContext";
 import { usePrefs } from "@/contexts/PrefsContext";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useWorkspaceProjectActive } from "@/hooks/useWorkspaceProjectActive";
 import {
     parseA2uiMediaFromContent,
     stripA2uiMediaLines,
@@ -32,12 +27,13 @@ import {
 } from "@/lib/agentModelTrace";
 import { getAssistantByAgentId } from "@/lib/assistant-catalog";
 import type { ChatMessage, RecipeResultCard, TraceEntry } from "@/lib/chat-message";
-import { readSelectedWorkspaceRoot } from "@/lib/workspace-projects";
-import { subscribeWorkspaceSelection } from "@/lib/workspace-selection-sync";
+import {
+    buildMainChatStreamPayload,
+    buildMainChatWorkspaceContext,
+} from "@/lib/main-chat-payload";
 import {
     ArrowUp,
     ChevronRight,
-    ListTree,
     Mic,
     MicOff,
     SlidersHorizontal,
@@ -626,20 +622,9 @@ export default function Chat() {
     stopGeneration,
     clearSession,
     sessionEpoch,
-    claudePermission,
-    setClaudePermission,
-    claudePermissionBusy,
-    respondClaudePermission,
   } = useChatSession();
   const [currentModel, setCurrentModel] = useState<string>("");
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
-  const [workspaceAttachedPaths, setWorkspaceAttachedPaths] = useState<
-    string[]
-  >([]);
-  const [gitBranch, setGitBranch] = useState<string | null>(null);
-  const [workspaceRootPath, setWorkspaceRootPath] = useState<string | null>(
-    null,
-  );
   const [activeTraceId, setActiveTraceId] = useState<string | null>(null);
   const [activeTrace, setActiveTrace] = useState<TraceDetail | null>(null);
   const [traceLoading, setTraceLoading] = useState(false);
@@ -649,9 +634,6 @@ export default function Chat() {
   const multimodalRef = useRef<MultimodalInputHandle>(null);
   const [modelPanelOpen, setModelPanelOpen] = useState(false);
   const [mobileModelPanelOpen, setMobileModelPanelOpen] = useState(false);
-  const [chatRailTab, setChatRailTab] = useState<"files" | "settings">(
-    "settings",
-  );
   const [isMdLayout, setIsMdLayout] = useState(() =>
     typeof globalThis !== "undefined" &&
     typeof globalThis.matchMedia === "function"
@@ -673,7 +655,6 @@ export default function Chat() {
     setTraceError("");
     setTraceLoading(false);
     setAttachedFiles([]);
-    setWorkspaceAttachedPaths([]);
   }, [sessionEpoch]);
 
   const openTrace = async (traceId: string) => {
@@ -974,32 +955,6 @@ export default function Chat() {
     };
   }, [chatVoiceOn, t]);
 
-  const attachWorkspacePath = useCallback(
-    (relPath: string) => {
-      const normalized = relPath.replace(/\\/g, "/");
-      setWorkspaceAttachedPaths((prev) =>
-        prev.includes(normalized) ? prev : [...prev, normalized],
-      );
-      setInput((prev) => {
-        const token = `@${normalized}`;
-        if (prev.includes(token)) return prev;
-        const trimmed = prev.replace(/\s+$/u, "");
-        return trimmed ? `${trimmed} ${token}` : `${token} `;
-      });
-    },
-    [],
-  );
-
-  const detachWorkspacePath = useCallback((relPath: string) => {
-    setWorkspaceAttachedPaths((prev) => prev.filter((p) => p !== relPath));
-    setInput((prev) =>
-      prev
-        .replace(new RegExp(`@?${relPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "g"), "")
-        .replace(/\s{2,}/g, " ")
-        .trimStart(),
-    );
-  }, []);
-
   const processChat = async (
     history: ChatMessage[],
     workspaceContext?: WorkspaceContextPayload,
@@ -1037,14 +992,13 @@ export default function Chat() {
       const response = await fetch("/api/agent/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: history.map((m) => ({ role: m.role, content: m.content })),
-          mode: "multi",
-          preferences: chatPreferences,
-          workspace_context: workspaceContext,
-          agent_id: undefined,
-          graph_hint: "auto",
-        }),
+        body: JSON.stringify(
+          buildMainChatStreamPayload({
+            messages: history.map((m) => ({ role: m.role, content: m.content })),
+            preferences: chatPreferences,
+            workspaceContext,
+          }),
+        ),
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
@@ -1167,15 +1121,11 @@ export default function Chat() {
           }
 
           if (event.type === "agent_result") {
-            const agentContent = String(event.content || "").trim();
             updateAssistantMessage(assistantId, (message) => ({
               ...message,
-              content:
-                event.agent_id === "claude_code" && agentContent
-                  ? agentContent
-                  : t("chat.multiAgentDoneAgent", {
-                      agent: event.agent_id || "agent",
-                    }),
+              content: t("chat.multiAgentDoneAgent", {
+                agent: event.agent_id || "agent",
+              }),
               trace: [
                 ...(message.trace || []),
                 {
@@ -1188,16 +1138,6 @@ export default function Chat() {
               ],
               completedAgents,
             }));
-            return;
-          }
-
-          if (event.type === "permission_request" && event.permission_id) {
-            setClaudePermission({
-              permission_id: event.permission_id,
-              tool_name: event.tool_name,
-              title: event.title,
-              description: event.description,
-            });
             return;
           }
 
@@ -1391,18 +1331,18 @@ export default function Chat() {
         const historyForTools = [...messages, userForModel];
         setMessages(newHistoryUi);
 
-        await processChat(historyForTools, {
-          root: readSelectedWorkspaceRoot() || workspaceRootPath || undefined,
-          attached_files: [...workspaceAttachedPaths],
-          attachments: urls.map((url, index) => ({
-            name: filesSnap[index]?.file.name || `reference-${index + 1}`,
-            type: filesSnap[index]?.file.type,
-            size: filesSnap[index]?.file.size,
-            url,
-          })),
-          branch: gitBranch || undefined,
-          source_message_id: uid,
-        });
+        await processChat(
+          historyForTools,
+          buildMainChatWorkspaceContext({
+            sourceMessageId: uid,
+            mediaAttachments: urls.map((url, index) => ({
+              name: filesSnap[index]?.file.name || `reference-${index + 1}`,
+              type: filesSnap[index]?.file.type,
+              size: filesSnap[index]?.file.size,
+              url,
+            })),
+          }),
+        );
       } catch (err) {
         playSound("error");
         notify(
@@ -1605,23 +1545,10 @@ export default function Chat() {
       content: input,
     };
     const newHistory = [...messages, userMsg];
-    const projectRoot = readSelectedWorkspaceRoot();
-    const workspaceSnap: WorkspaceContextPayload = workspaceProjectActive
-      ? {
-          root: projectRoot || workspaceRootPath || undefined,
-          attached_files: [...workspaceAttachedPaths],
-          branch: gitBranch || undefined,
-          source_message_id: userMsg.id,
-        }
-      : {
-          attached_files: [...workspaceAttachedPaths],
-          source_message_id: userMsg.id,
-        };
     setMessages(newHistory);
     setInput("");
-    setWorkspaceAttachedPaths([]);
     if (inputRef.current) inputRef.current.style.height = "auto";
-    await processChat(newHistory, workspaceSnap);
+    await processChat(newHistory);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1661,104 +1588,15 @@ export default function Chat() {
     ? modelPanelOpen
     : mobileModelPanelOpen;
 
-  const { hydrated: workspaceHydrated, projectActive: workspaceProjectActive } =
-    useWorkspaceProjectActive();
+  const chatInputPlaceholder = t("chat.inputPlaceholder");
 
-  useEffect(() => {
-    if (!workspaceHydrated) return;
-    if (!workspaceProjectActive && chatRailTab === "files")
-      setChatRailTab("settings");
-  }, [workspaceHydrated, workspaceProjectActive, chatRailTab]);
-
-  useEffect(() => {
-    if (!workspaceProjectActive) {
-      setGitBranch(null);
-      setWorkspaceRootPath(null);
+  const toggleSettingsPanel = useCallback(() => {
+    if (isMdLayout) {
+      setModelPanelOpen((open) => !open);
       return;
     }
-    const projectRoot = readSelectedWorkspaceRoot();
-    if (projectRoot) setWorkspaceRootPath(projectRoot);
-
-    let cancelled = false;
-    const rootQ = projectRoot
-      ? `?root=${encodeURIComponent(projectRoot)}`
-      : "";
-    void fetch(`/api/workspace/git/summary${rootQ}`)
-      .then(async (r) => {
-        const data = (await r.json()) as {
-          branch?: string | null;
-          rootPath?: string;
-        };
-        if (!cancelled) {
-          setGitBranch(data.branch ?? null);
-          if (!projectRoot) setWorkspaceRootPath(data.rootPath ?? null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setGitBranch(null);
-          if (!projectRoot) setWorkspaceRootPath(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceProjectActive]);
-
-  useEffect(() => {
-    return subscribeWorkspaceSelection(() => {
-      const root = readSelectedWorkspaceRoot();
-      if (root) setWorkspaceRootPath(root);
-    });
-  }, []);
-
-  const chatInputPlaceholder =
-    workspaceAttachedPaths.length > 0
-      ? t("chat.workspace.inputPlaceholderCode")
-      : t("chat.inputPlaceholder");
-
-  const explorerTabVisible = workspaceHydrated && workspaceProjectActive;
-  const showExplorerPanel = explorerTabVisible && chatRailTab === "files";
-  const explorerTabSelected =
-    explorerTabVisible && chatRailTab === "files";
-  const settingsTabSelected =
-    !explorerTabVisible || chatRailTab === "settings";
-
-  const onRailTabClick = useCallback(
-    (tab: "files" | "settings") => {
-      if (tab === "files" && !explorerTabVisible) return;
-      if (isMdLayout) {
-        if (!modelPanelOpen) {
-          setChatRailTab(tab);
-          setModelPanelOpen(true);
-          return;
-        }
-        if (chatRailTab === tab) {
-          setModelPanelOpen(false);
-          return;
-        }
-        setChatRailTab(tab);
-        return;
-      }
-      if (!mobileModelPanelOpen) {
-        setChatRailTab(tab);
-        setMobileModelPanelOpen(true);
-        return;
-      }
-      if (chatRailTab === tab) {
-        setMobileModelPanelOpen(false);
-        return;
-      }
-      setChatRailTab(tab);
-    },
-    [
-      isMdLayout,
-      modelPanelOpen,
-      mobileModelPanelOpen,
-      chatRailTab,
-      explorerTabVisible,
-    ],
-  );
+    setMobileModelPanelOpen((open) => !open);
+  }, [isMdLayout]);
 
   const tabBtnBase =
     "flex size-9 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:ring-2 focus-visible:ring-[color:rgba(255,149,0,0.35)]";
@@ -1785,27 +1623,14 @@ export default function Chat() {
           }
           className="flex items-center gap-0.5 rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] p-0.5 shadow-sm"
         >
-          {explorerTabVisible ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={explorerTabSelected}
-              aria-label={t("chat.workspace.filesToggleAria")}
-              title={t("chat.workspace.filesToggleTitle")}
-              onClick={() => onRailTabClick("files")}
-              className={`${tabBtnBase} ${explorerTabSelected ? tabBtnOn : tabBtnOff}`}
-            >
-              <ListTree className="h-5 w-5" strokeWidth={2.25} aria-hidden />
-            </button>
-          ) : null}
           <button
             type="button"
             role="tab"
-            aria-selected={settingsTabSelected}
+            aria-selected={chatSettingsOpen}
             aria-label={t("chat.topPanelToggleAria")}
             title={t("chat.topPanelToggleTitle")}
-            onClick={() => onRailTabClick("settings")}
-            className={`${tabBtnBase} ${settingsTabSelected ? tabBtnOn : tabBtnOff}`}
+            onClick={toggleSettingsPanel}
+            className={`${tabBtnBase} ${chatSettingsOpen ? tabBtnOn : tabBtnOff}`}
           >
             <SlidersHorizontal
               className="h-5 w-5"
@@ -1842,8 +1667,6 @@ export default function Chat() {
               multimodalRef={multimodalRef}
               attachedFiles={attachedFiles}
               onFilesChange={setAttachedFiles}
-              workspaceAttachedPaths={workspaceAttachedPaths}
-              onDetachWorkspacePath={detachWorkspacePath}
               placeholder={chatInputPlaceholder}
               onKeyDown={handleKeyDown}
               chatVoiceOn={chatVoiceOn}
@@ -1854,10 +1677,6 @@ export default function Chat() {
               onStop={stopGeneration}
               onApplyPrompt={applyHeroPrompt}
               chatVoiceTip={chatVoiceTip}
-              claudePermission={claudePermission}
-              claudePermissionBusy={claudePermissionBusy}
-              onAllowClaudePermission={() => void respondClaudePermission(true)}
-              onDenyClaudePermission={() => void respondClaudePermission(false)}
               moodPermission={moodPermission}
               onMoodPick={(next) => void handleMainMoodPick(next)}
               chatPermOpen={chatPermOpen}
@@ -1984,18 +1803,7 @@ export default function Chat() {
                 {chatVoiceTip}
               </div>
             ) : null}
-            <ClaudeCodePermissionBanner
-              pending={claudePermission}
-              busy={claudePermissionBusy}
-              onAllow={() => void respondClaudePermission(true)}
-              onDeny={() => void respondClaudePermission(false)}
-            />
             <div className="card-surface overflow-visible rounded-[18px] shadow-[0_6px_32px_-8px_rgba(0,0,0,0.07)] ring-1 ring-[color:color-mix(in_srgb,var(--foreground)_08%,transparent)] transition-[box-shadow,ring-color] focus-within:shadow-[0_12px_44px_-10px_rgba(0,0,0,0.1)] focus-within:ring-2 focus-within:ring-[color:rgba(255,149,0,0.28)] dark:shadow-[0_10px_40px_-12px_rgba(0,0,0,0.5)]">
-              <WorkspaceAttachedChips
-                paths={workspaceAttachedPaths}
-                onRemove={detachWorkspacePath}
-                label={t("chat.workspace.attachedFilesLabel")}
-              />
               <MultimodalInput
                 ref={multimodalRef}
                 inputRef={inputRef}
@@ -2005,11 +1813,7 @@ export default function Chat() {
                 onKeyDown={handleKeyDown}
                 files={attachedFiles}
                 onFilesChange={setAttachedFiles}
-                placeholder={
-                  workspaceAttachedPaths.length > 0
-                    ? chatInputPlaceholder
-                    : continuePlaceholder
-                }
+                placeholder={continuePlaceholder}
               />
               <ChatInputToolbar
                 multimodalRef={multimodalRef}
@@ -2029,7 +1833,6 @@ export default function Chat() {
                 idPrefix="footer"
                 t={t}
               />
-              <ChatWorkspaceContextStrip />
             </div>
             <p className="mt-3 text-center text-[11px] font-medium text-[color:var(--label-secondary)]">
               {t("chat.footerTagline")}
@@ -2046,14 +1849,6 @@ export default function Chat() {
           >
             <div className="flex h-full w-72 flex-col overflow-hidden">
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                {showExplorerPanel ? (
-                  <div className="flex min-h-0 flex-1 flex-col px-4 pb-8 pt-3">
-                    <ChatWorkspaceFilesPanel
-                      attachedPaths={workspaceAttachedPaths}
-                      onAttachPath={attachWorkspacePath}
-                    />
-                  </div>
-                ) : (
                   <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
                     <div className="mb-4 flex flex-col gap-3">
                       <div className="min-w-0">
@@ -2073,7 +1868,6 @@ export default function Chat() {
                       <ChatSettingsQuickLinks />
                     </div>
                   </div>
-                )}
               </div>
             </div>
           </aside>
@@ -2096,14 +1890,6 @@ export default function Chat() {
           >
             <div className="flex h-full flex-col overflow-hidden">
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                {showExplorerPanel ? (
-                  <div className="flex min-h-0 flex-1 flex-col px-4 pb-8 pt-3">
-                    <ChatWorkspaceFilesPanel
-                      attachedPaths={workspaceAttachedPaths}
-                      onAttachPath={attachWorkspacePath}
-                    />
-                  </div>
-                ) : (
                   <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
                     <div className="mb-4 flex flex-col gap-3">
                       <div className="min-w-0">
@@ -2123,7 +1909,6 @@ export default function Chat() {
                       <ChatSettingsQuickLinks />
                     </div>
                   </div>
-                )}
               </div>
             </div>
           </aside>

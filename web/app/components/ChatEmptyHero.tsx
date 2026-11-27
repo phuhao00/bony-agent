@@ -1,8 +1,6 @@
 "use client";
 
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
-import { ChatWorkspaceContextStrip } from "@/components/ChatWorkspaceContextStrip";
-import { ClaudeCodePermissionBanner } from "@/components/ClaudeCodePermissionBanner";
 import {
     MoodPermissionDropdown,
     type MoodPermission,
@@ -11,7 +9,6 @@ import MultimodalInput, {
     type AttachedFile,
     type MultimodalInputHandle,
 } from "@/components/MultimodalInput";
-import { WorkspaceAttachedChips } from "@/components/WorkspaceAttachedChips";
 import {
     ArrowUp,
     Mic,
@@ -40,8 +37,6 @@ type ChatEmptyHeroProps = {
   multimodalRef: RefObject<MultimodalInputHandle | null>;
   attachedFiles: AttachedFile[];
   onFilesChange: React.Dispatch<React.SetStateAction<AttachedFile[]>>;
-  workspaceAttachedPaths: string[];
-  onDetachWorkspacePath: (path: string) => void;
   placeholder: string;
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   moodPermission: MoodPermission;
@@ -57,15 +52,6 @@ type ChatEmptyHeroProps = {
   onStop: () => void;
   onApplyPrompt: (text: string) => void;
   chatVoiceTip: string | null;
-  claudePermission: {
-    permission_id: string;
-    tool_name?: string;
-    title?: string;
-    description?: string;
-  } | null;
-  claudePermissionBusy: boolean;
-  onAllowClaudePermission: () => void;
-  onDenyClaudePermission: () => void;
   assistantPicker?: ReactNode;
 };
 
@@ -77,8 +63,6 @@ export function ChatEmptyHero({
   multimodalRef,
   attachedFiles,
   onFilesChange,
-  workspaceAttachedPaths,
-  onDetachWorkspacePath,
   placeholder,
   onKeyDown,
   moodPermission,
@@ -94,10 +78,6 @@ export function ChatEmptyHero({
   onStop,
   onApplyPrompt,
   chatVoiceTip,
-  claudePermission,
-  claudePermissionBusy,
-  onAllowClaudePermission,
-  onDenyClaudePermission,
   assistantPicker,
 }: ChatEmptyHeroProps) {
   return (
@@ -137,18 +117,7 @@ export function ChatEmptyHero({
               {chatVoiceTip}
             </div>
           ) : null}
-          <ClaudeCodePermissionBanner
-            pending={claudePermission}
-            busy={claudePermissionBusy}
-            onAllow={onAllowClaudePermission}
-            onDeny={onDenyClaudePermission}
-          />
           <div className="card-surface overflow-visible rounded-[24px] shadow-[0_16px_56px_-18px_rgba(0,0,0,0.12)] ring-1 ring-[color:color-mix(in_srgb,var(--foreground)_7%,transparent)] transition-[box-shadow,ring-color,transform] focus-within:-translate-y-0.5 focus-within:shadow-[0_22px_64px_-16px_rgba(0,0,0,0.16)] focus-within:ring-2 focus-within:ring-[color:rgba(255,149,0,0.26)] dark:shadow-[0_18px_56px_-20px_rgba(0,0,0,0.62)]">
-            <WorkspaceAttachedChips
-              paths={workspaceAttachedPaths}
-              onRemove={onDetachWorkspacePath}
-              label={t("chat.workspace.attachedFilesLabel")}
-            />
             <MultimodalInput
               ref={multimodalRef}
               inputRef={inputRef}
@@ -225,7 +194,6 @@ export function ChatEmptyHero({
                 {assistantPicker}
               </div>
             ) : null}
-            <ChatWorkspaceContextStrip />
           </div>
         </div>
 

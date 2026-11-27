@@ -166,11 +166,6 @@ fi
 log "  PYTHON_EXEC = $PYTHON_EXEC"
 log "  Python 版本 = $("$PYTHON_EXEC" --version 2>&1)"
 
-# Claude Code SDK + Coding 配置（与 start_local.sh 一致）
-# shellcheck source=scripts/start_claude_code_prepare.sh
-source "$PROJECT_DIR/scripts/start_claude_code_prepare.sh"
-start_claude_code_install_sdk || true
-
 if ! port_free 8000; then
     warn "  端口 8000 仍被占用，尝试强制释放..."
     lsof -ti:8000 | xargs kill -9 2>/dev/null; sleep 1
@@ -188,8 +183,6 @@ cd "$PROJECT_DIR"
 log "  等待 Backend /health 就绪（最多 45s）..."
 if wait_for_backend_health "http://127.0.0.1:8000/health" 45; then
     ok "Backend /health 响应正常"
-    start_claude_code_bootstrap_env || true
-    start_claude_code_health_via_api || true
 else
     warn "Backend /health 超时未响应，继续启动其他服务（前端可能短暂 502）"
     tail_log "$LOG_PATH" 15
@@ -442,12 +435,6 @@ sep
 ok "所有服务已启动"
 printf "  %-18s %s\n" "Backend"    "http://localhost:8000  (pid $BACKEND_PID)"
 printf "  %-18s %s\n" "Frontend"   "http://localhost:3000  (pid $FRONTEND_PID)"
-if [ "${CLAUDE_CODE_READY:-}" = "True" ]; then
-    printf "  %-18s %s\n" "Claude Code" "就绪 · ${CLAUDE_CODE_PROVIDER:-通义} · ${CLAUDE_CODE_MODEL:-qwen3-coder-next}"
-    [ -n "${TUNNEL_FRONTEND_DOMAIN:-}" ] && printf "  %-18s %s\n" "Claude Code页" "${TUNNEL_FRONTEND_DOMAIN%/}/claude-code"
-else
-    printf "  %-18s %s\n" "Claude Code" "未就绪 — ${TUNNEL_FRONTEND_DOMAIN:-http://localhost:3000}/claude-code"
-fi
 [ -n "${MEDIA_MCP_PID:-}" ] && printf "  %-18s %s\n" "Media MCP"  "http://127.0.0.1:36850 (pid $MEDIA_MCP_PID)"
 [ -n "${OCR_PID:-}"       ] && printf "  %-18s %s\n" "OCR"        "grpc://localhost:50051 (pid $OCR_PID)"
 [ -n "${PARSER_PID:-}"    ] && printf "  %-18s %s\n" "Parser"     "grpc://localhost:50052 (pid $PARSER_PID)"

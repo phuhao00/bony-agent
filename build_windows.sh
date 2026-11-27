@@ -93,7 +93,7 @@ done
 mkdir -p "$PACKAGE_DIR/logs" "$PACKAGE_DIR/.browsers"
 
 # 复制小型运行时配置（不含大文件）
-for cfg in mcp_servers.json skills_enabled.json mcp_managed.json lobster_nodes.json hermes_instances.json; do
+for cfg in mcp_servers.json skills_enabled.json mcp_managed.json; do
   [ -f "$ROOT_DIR/storage/$cfg" ] && cp "$ROOT_DIR/storage/$cfg" "$PACKAGE_DIR/storage/$cfg"
 done
 # 平台凭证与知识库索引（内部团队需要）

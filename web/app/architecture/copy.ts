@@ -409,7 +409,7 @@ function zhCopy(): ArchitecturePageCopy {
     stats: [
       { label: "架构页·前端条目", value: "31", unit: "条", icon: "🖥️", color: "text-blue-600", bg: "bg-blue-50" },
       { label: "架构页·API 分组", value: "28", unit: "组", icon: "⚡", color: "text-violet-600", bg: "bg-violet-50" },
-      { label: "架构页·Agent 条目", value: "15", unit: "条", icon: "🤖", color: "text-emerald-600", bg: "bg-emerald-50" },
+      { label: "架构页·Agent 条目", value: "13", unit: "条", icon: "🤖", color: "text-emerald-600", bg: "bg-emerald-50" },
       { label: "架构页·服务条目", value: "20", unit: "条", icon: "⚙️", color: "text-teal-600", bg: "bg-teal-50" },
       { label: "架构页·工具条目", value: "15", unit: "条", icon: "🔧", color: "text-amber-600", bg: "bg-amber-50" },
       { label: "上架平台连接器", value: "9", unit: "家", icon: "🔗", color: "text-pink-600", bg: "bg-pink-50" },
@@ -450,8 +450,8 @@ function zhCopy(): ArchitecturePageCopy {
 │   ├── create/{script,copywriting,article}
 │   ├── media/{image,video,long-video,storyboard}
 │   ├── platforms/ · knowledge/ · moderation/ · scheduler/
-│   ├── history/ · trending/ · computer-use/ · openclaw/
-│   ├── hermes-agent/ · lark-cli/ · login/
+│   ├── history/ · trending/ · computer-use/
+│   ├── lark-cli/ · login/
 │   ├── architecture/       # 本页（copy + detail-data）
 │   ├── settings/{capabilities,customization,my-computer,context,users}
 │   └── api/                # Route Handlers → 后端（83+ 路由文件）
@@ -619,7 +619,7 @@ function enCopy(): ArchitecturePageCopy {
     stats: [
       { label: "FE rows on this page", value: "31", unit: "", icon: "🖥️", color: "text-blue-600", bg: "bg-blue-50" },
       { label: "API groups described", value: "28", unit: "", icon: "⚡", color: "text-violet-600", bg: "bg-violet-50" },
-      { label: "Agent rows (incl. base)", value: "15", unit: "", icon: "🤖", color: "text-emerald-600", bg: "bg-emerald-50" },
+      { label: "Agent rows (incl. base)", value: "13", unit: "", icon: "🤖", color: "text-emerald-600", bg: "bg-emerald-50" },
       { label: "Service rows", value: "20", unit: "", icon: "⚙️", color: "text-teal-600", bg: "bg-teal-50" },
       { label: "Tool / facade rows", value: "15", unit: "", icon: "🔧", color: "text-amber-600", bg: "bg-amber-50" },
       { label: "Platforms shipped", value: "9", unit: "", icon: "🔗", color: "text-pink-600", bg: "bg-pink-50" },
@@ -660,8 +660,8 @@ function enCopy(): ArchitecturePageCopy {
 │   ├── create/{script,copywriting,article}
 │   ├── media/{image,video,long-video,storyboard}
 │   ├── platforms/ · knowledge/ · moderation/ · scheduler/
-│   ├── history/ · trending/ · computer-use/ · openclaw/
-│   ├── hermes-agent/ · lark-cli/ · login/
+│   ├── history/ · trending/ · computer-use/
+│   ├── lark-cli/ · login/
 │   ├── architecture/       # This page (copy + detail-data)
 │   ├── settings/{capabilities,customization,my-computer,context,users}
 │   └── api/                # Route Handlers → backend (83+ route files)

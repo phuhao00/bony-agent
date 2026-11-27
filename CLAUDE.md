@@ -231,3 +231,11 @@ tail -f backend/agent.log
 - `.agent/spec.md` - Agent behavior specification
 - `docs/WINDOWS_DEPLOYMENT.md` - Windows deployment
 - `docs/OAUTH_IMPLEMENTATION_GUIDE.md` - OAuth setup
+
+<!-- OPENWIKI:START -->
+
+## OpenWiki
+
+@AGENTS.md
+
+<!-- OPENWIKI:END -->

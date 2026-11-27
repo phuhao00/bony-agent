@@ -826,38 +826,6 @@ const AGENT_SCHEMAS: Partial<Record<NodeType, AgentSchema>> = {
     },
   ],
 
-  agent_architect: [
-    {
-      title: "架构与方案",
-      icon: "🏗️",
-      fields: [
-        {
-          key: "prompt",
-          label: "需求说明",
-          type: "textarea",
-          placeholder: "描述内容管线、交付物、约束与依赖…",
-          hint: "输出结构化蓝图与风险清单，适合复杂流水线前置规划",
-        },
-        {
-          key: "depth",
-          label: "分析深度",
-          type: "select",
-          options: [
-            { value: "light", label: "精简" },
-            { value: "standard", label: "标准" },
-            { value: "deep", label: "深入" },
-          ],
-        },
-        {
-          key: "audience",
-          label: "受众 / 读者",
-          type: "text",
-          placeholder: "创作者 / 技术团队 / 商务",
-        },
-      ],
-    },
-  ],
-
   // ── 内容发布 ─────────────────────────────────────────────────
   tool_publish: [
     {

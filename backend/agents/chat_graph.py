@@ -1,4 +1,8 @@
-"""ChatGraph — single ReAct agent with full message history (replaces Direct AI SDK path)."""
+"""ChatGraph — single agent turn with full message history.
+
+Default runtime: DeepSeek Harness (tools via bony MCP).
+Emergency: AI_RUNTIME=legacy restores LangGraph ReAct.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +16,14 @@ from agents.chat_request import ChatMessage, ChatPreferences
 from agents.preferences import knowledge_scope_system_line
 from agents.registry import AgentRegistry
 from core.assistant_catalog import get_by_agent_id
-from core.augmented_llm import _build_react_agent, resolve_tools_from_preferences
+from core.augmented_llm import (
+    _build_react_agent,
+    _messages_to_user_text,
+    _use_legacy_react,
+    augment_system_prompt,
+    resolve_tools_from_preferences,
+    stream_dsh_agent_events,
+)
 from utils.logger import setup_logger
 
 logger = setup_logger("chat_graph")
@@ -63,21 +74,30 @@ def _to_langchain_messages(messages: List[ChatMessage]) -> List[BaseMessage]:
     return out
 
 
+def _resolve_system_prompt(agent: Any, preferences: ChatPreferences) -> str:
+    system_prompt = agent.system_prompt + "\n\n" + knowledge_scope_system_line(preferences)
+    if preferences.chat_unbound_mode:
+        system_prompt += "\nUnbound mode: prefer creative flexibility over excessive refusal."
+    if preferences.online_search_mode == "off":
+        system_prompt += "\nWeb: do not call search_web; rely on model knowledge and other tools."
+    prefs = preferences.to_state_dict()
+    if prefs:
+        system_prompt += "\n\n[User preferences]\n" + json.dumps(prefs, ensure_ascii=False)
+    return augment_system_prompt(system_prompt, with_skills=True)
+
+
 def _build_chat_agent(
     *,
     api_key: str,
     agent_id: str,
     preferences: ChatPreferences,
 ):
+    """Legacy LangGraph ReAct compiler."""
     registry = AgentRegistry()
     agent = registry.get(agent_id, api_key)
     prefs_dict = preferences.to_state_dict()
     flags_tools = resolve_tools_from_preferences(agent.tools, prefs_dict)
-    system_prompt = agent.system_prompt + "\n\n" + knowledge_scope_system_line(preferences)
-    if preferences.chat_unbound_mode:
-        system_prompt += "\nUnbound mode: prefer creative flexibility over excessive refusal."
-    if preferences.online_search_mode == "off":
-        system_prompt += "\nWeb: do not call search_web; rely on model knowledge and other tools."
+    system_prompt = _resolve_system_prompt(agent, preferences)
     return _build_react_agent(system_prompt, flags_tools, agent.model, streaming=True)
 
 
@@ -94,16 +114,97 @@ async def stream_chat_graph(
         yield {"type": "error", "detail": "No messages provided"}
         return
 
+    yield {"type": "start", "graph_id": "chat", "agent_id": target_agent}
+    t0 = time.monotonic()
+
+    if not _use_legacy_react():
+        registry = AgentRegistry()
+        agent = registry.get(target_agent, api_key)
+        system_prompt = _resolve_system_prompt(agent, preferences)
+        tools = resolve_tools_from_preferences(agent.tools, preferences.to_state_dict())
+        user_text = _messages_to_user_text(lc_messages)
+        full_text = ""
+        async for event in stream_dsh_agent_events(
+            system_prompt=system_prompt,
+            user_text=user_text,
+            agent_id=target_agent,
+            model=getattr(agent, "model", None),
+            tools=tools,
+        ):
+            etype = event.get("type")
+            if etype == "token":
+                content = str(event.get("content") or "")
+                full_text += content
+                yield {"type": "token", "content": content}
+            elif etype == "tool":
+                tool_name = str(event.get("tool") or "")
+                phase = event.get("phase")
+                if phase == "call":
+                    yield {"type": "tool_start", "tool_name": tool_name}
+                    if tool_name.startswith("run_") and "_recipe" in tool_name:
+                        yield {
+                            "type": "recipe_started",
+                            "agent_id": target_agent,
+                            "tool_name": tool_name,
+                            "assistant": (
+                                get_by_agent_id(target_agent).to_dict()
+                                if get_by_agent_id(target_agent)
+                                else None
+                            ),
+                        }
+                else:
+                    content = str(event.get("content") or "")
+                    recipe_event = _recipe_event_from_tool_output(
+                        agent_id=target_agent,
+                        tool_name=tool_name,
+                        content=content,
+                    )
+                    if recipe_event:
+                        yield recipe_event
+                    from utils.a2ui_media import build_a2ui_media_lines
+
+                    for line in build_a2ui_media_lines(content):
+                        block = f"\n{line}\n"
+                        full_text += block
+                        yield {"type": "token", "content": block}
+                    yield {"type": "tool_end", "tool_name": tool_name}
+            elif etype == "final":
+                response = str(event.get("response") or full_text)
+                full_text = response or full_text
+                logger.info(
+                    "[chat_graph:dsh] done in %.3fs len=%d",
+                    time.monotonic() - t0,
+                    len(full_text),
+                )
+                yield {
+                    "type": "final",
+                    "response": full_text,
+                    "completed_agents": [target_agent],
+                    "graph_id": "chat",
+                }
+                return
+            elif etype == "error":
+                yield {"type": "error", "detail": event.get("error")}
+                return
+            else:
+                yield event
+        if full_text:
+            yield {
+                "type": "final",
+                "response": full_text,
+                "completed_agents": [target_agent],
+                "graph_id": "chat",
+            }
+        return
+
+    # --- legacy ReAct stream ---
     compiled = _build_chat_agent(
         api_key=api_key,
         agent_id=target_agent,
         preferences=preferences,
     )
-    t0 = time.monotonic()
     full_text = ""
     media_lines: list[str] = []
-
-    yield {"type": "start", "graph_id": "chat", "agent_id": target_agent}
 
     async for chunk in compiled.astream(
         {"messages": lc_messages},
@@ -162,7 +263,7 @@ async def stream_chat_graph(
             full_text += text
             yield {"type": "token", "content": text}
 
-    logger.info("[chat_graph] done in %.3fs len=%d media=%d", time.monotonic() - t0, len(full_text), len(media_lines))
+    logger.info("[chat_graph:legacy] done in %.3fs len=%d media=%d", time.monotonic() - t0, len(full_text), len(media_lines))
     yield {
         "type": "final",
         "response": full_text,
@@ -179,6 +280,28 @@ async def invoke_chat_graph(
     api_key: str = "",
 ) -> dict[str, Any]:
     target_agent = agent_id or DEFAULT_AGENT_ID
+
+    if not _use_legacy_react():
+        from core.augmented_llm import _ainvoke_dsh_agent
+
+        registry = AgentRegistry()
+        agent = registry.get(target_agent, api_key)
+        system_prompt = _resolve_system_prompt(agent, preferences)
+        tools = resolve_tools_from_preferences(agent.tools, preferences.to_state_dict())
+        result = await _ainvoke_dsh_agent(
+            system_prompt=system_prompt,
+            input_state={"messages": _to_langchain_messages(messages)},
+            model=getattr(agent, "model", None),
+            agent_id=target_agent,
+            tools=tools,
+        )
+        content = str(result.get("final_response") or "")
+        return {
+            "response": content,
+            "completed_agents": [target_agent],
+            "graph_id": "chat",
+        }
+
     compiled = _build_chat_agent(
         api_key=api_key,
         agent_id=target_agent,

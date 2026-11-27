@@ -273,7 +273,6 @@ Go to **⚙️ Settings → Platform Management** to configure credentials:
 | `reviewer_agent` | Content review | Compliance, trend insights, copy polish |
 | `system_assistant` | System maintenance | Software install/uninstall, network repair, env config |
 | `desktop_operator_agent` | Desktop automation | Local software CLI/GUI automation |
-| `programmer_agent` | Programming assistant | Git/SSH, middleware ops, testing & code tools |
 | `product_manager_agent` | Product manager | Market insight, product ideation, PM methodology |
 | `legal_agent` | Legal advisor | Contract review, compliance audit, regulatory analysis |
 | `ad_campaign_agent` | Ad campaign | Strategy, creative copy, audience targeting |
@@ -281,8 +280,6 @@ Go to **⚙️ Settings → Platform Management** to configure credentials:
 | `procurement_agent` | Procurement | Vendor evaluation, RFQ drafting, cost optimization |
 | `game_art_agent` | Game art | Visual style, character/scene briefs, UI specs |
 | `game_design_agent` | Game design | Concept, core loop, system design, level planning |
-| `code_analyst_agent` | Code analysis | Symbol search, call graph, architecture advice |
-| `architect_agent` | Project architect | Directory structure, naming conventions, code quality |
 | `lobster_agent` | OpenClaw distributed | Trend collection → AI content cloning → multi-platform publish |
 | `image_hd_agent` | HD image | High-resolution upscaling and image detail enhancement |
 

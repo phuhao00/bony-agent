@@ -13,7 +13,6 @@ import {
   generateVideoFromImage,
   analyzeTrends,
   publishContent,
-  runLobsterPipeline,
   searchWeb,
   fetchWebContent,
 } from './tools';
@@ -186,7 +185,6 @@ function buildStreamChatSystemCore(opts: {
     "optionally searchWeb and fetchWebContent when web search preference is enabled",
     "analyzeTrends",
     "publishContent",
-    "runLobsterPipeline",
   );
 
   const knowledgeRule = !opts.knowledgeOn
@@ -204,9 +202,8 @@ function buildStreamChatSystemCore(opts: {
 3. VERY IMPORTANT: keep 'prompt' parameters for video/image generation EXTREMELY SHORT (1-2 sentences max) to save AI tokens, unless user explicitly demands length.
 4. DO NOT output conversational fluff ("Generating your image now..."). Just call tools.
 5. In your final answer, copy the tool result lines verbatim, including any substring "storage/outputs/<filename>.png" (or .jpg/.webp) or full https image URL, so the UI can render. Never use empty markdown links like ![](\\/).
-6. IF the user asks to run the OpenClaw / Lobster pipeline for trend collection, cloning, and publishing, IMMEDIATELY call the runLobsterPipeline tool.
-7. KNOWLEDGE: ${knowledgeRule}
-8. MEMORY: ${memoryRule}`;
+6. KNOWLEDGE: ${knowledgeRule}
+7. MEMORY: ${memoryRule}`;
 }
 
 function preferenceSystemTail(prefs: ChatPrefsBody | undefined): string {
@@ -617,17 +614,6 @@ export async function POST(req: Request) {
       : {};
 
     const allChatTools = {
-      runLobsterPipeline: tool({
-        description: 'Trigger the full automated Lobster pipeline: collect social media trends, clone content via OpenClaw, and auto-publish.',
-        inputSchema: z.object({
-          trend_platforms: z.array(z.string()).optional(),
-          publish_platforms: z.array(z.string()).optional(),
-          limit: z.number().optional()
-        }),
-        execute: async ({ trend_platforms, publish_platforms, limit }) => {
-          return await runLobsterPipeline({ trend_platforms, publish_platforms, limit });
-        }
-      }),
       ...knowledgeToolsBlock,
       ...memoryToolsBlock,
       generateImage: tool({

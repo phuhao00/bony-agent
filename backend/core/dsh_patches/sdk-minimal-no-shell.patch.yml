@@ -1,0 +1,16 @@
+# sdk-minimal is the one-shot completion profile. Command tools make chat
+# models call bash and leave final_response empty. Agent turns use the sdk
+# profile and keep their own tools.
+- id: persistent-bash
+  disabled: true
+- id: terminal-bash
+  disabled: true
+- id: subprocess
+  disabled: true
+- id: pty
+  disabled: true
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    includeRuntimeContext: false
+    personaPrefix: "Reply with plain text only. Do not call tools or run commands."

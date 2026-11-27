@@ -4,7 +4,6 @@ from typing import Annotated, List, Tuple, Union, Optional
 from typing_extensions import TypedDict
 
 from pydantic import BaseModel, Field
-from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage
 
@@ -111,28 +110,40 @@ def get_step_executor_node(api_key: str):
     tools = [generate_image, edit_image, generate_video, search_memory, search_knowledge_base, publish_content_tool, get_publish_accounts_tool] + reach_tools
     
     async def execute_step(state: PlanExecuteState):
-        # Dynamic LLM instantiation to support model switching
-        from core.llm_provider import get_chat_llm
-        llm = get_chat_llm(temperature=0.5, api_key=api_key)
-        agent_executor = create_react_agent(llm, tools)
-        
         plan = state["plan"]
         plan_str = "\n".join(f"{i+1}. {step}" for i, step in enumerate(plan))
         task = plan[0] # 获取当前第一步
         task_input = f"For the following plan:\n{plan_str}\n\nYou are tasked with executing step 1, {task}."
-        
+
         logger.info(f"Executing step: {task}")
-        
-        # 调用 worker agent 执行当前步骤
-        # 注意：create_react_agent 的输入状态主要是 messages
-        config = {"recursion_limit": 10}
-        agent_response = await agent_executor.ainvoke(
-            {"messages": [("user", task_input)]}, 
-            config=config
-        )
-        
-        # 获取最后一条消息的内容作为结果
-        response_content = agent_response["messages"][-1].content
+
+        from core.augmented_llm import _ainvoke_dsh_agent, _use_legacy_react
+
+        if _use_legacy_react():
+            # AI_RUNTIME=legacy only. create_react_agent input is messages.
+            from core.llm_provider import get_chat_llm
+            llm = get_chat_llm(temperature=0.5, api_key=api_key)
+            agent_executor = create_react_agent(llm, tools)
+            config = {"recursion_limit": 10}
+            agent_response = await agent_executor.ainvoke(
+                {"messages": [("user", task_input)]},
+                config=config,
+            )
+            response_content = agent_response["messages"][-1].content
+        else:
+            result = await _ainvoke_dsh_agent(
+                system_prompt=(
+                    "你是规划流程中的单步执行器。只完成当前这一个步骤，"
+                    "使用允许的工具，然后返回该步骤的结果。"
+                ),
+                input_state={"messages": [HumanMessage(content=task_input)]},
+                model=None,
+                agent_id="planning_executor",
+                tools=tools,
+            )
+            response_content = result.get("final_response") or ""
+            if not response_content and result.get("messages"):
+                response_content = result["messages"][-1].content
         
         return {
             "past_steps": [(task, response_content)],

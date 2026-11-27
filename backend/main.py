@@ -6,16 +6,28 @@ import re as _re
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from backend/.env. Non-empty LLM keys in that
+# file are applied again below so a shell export (start_local.sh used to
+# hardcode ZHIPUAI_API_KEY) cannot shadow the project file.
+_BACKEND_ENV = Path(__file__).resolve().parent / ".env"
+load_dotenv(_BACKEND_ENV)
 
-# Auto-bootstrap Claude Code runtime (config + claude-agent-sdk in active venv)
-try:
-    from services.claude_code_service import ensure_claude_code_runtime
 
-    ensure_claude_code_runtime(install_sdk=True)
-except Exception as bootstrap_exc:
-    print(f"Claude Code bootstrap skipped: {bootstrap_exc}")
+def _prefer_backend_llm_dotenv() -> None:
+    try:
+        from core.llm_provider import apply_project_dotenv_overrides
+
+        apply_project_dotenv_overrides(_BACKEND_ENV)
+    except Exception as exc:
+        print(f"LLM dotenv override skipped: {exc}")
+
+
+_prefer_backend_llm_dotenv()
+
+# DeepSeek Harness Python SDK (vendored) — required for AI_RUNTIME=dsh
+_VENDOR_DSH = Path(__file__).resolve().parent.parent / "vendor" / "deepseek-harness-sdk"
+if _VENDOR_DSH.is_dir() and str(_VENDOR_DSH) not in sys.path:
+    sys.path.insert(0, str(_VENDOR_DSH))
 
 # Fix for broken playwright in Documents folder on macOS and EPERM errors
 # Fix for playwright in Documents folder on macOS
@@ -277,6 +289,11 @@ from routers import media_assets
 
 app.include_router(media_assets.router)
 
+# LangChain OpenWiki（vendor/openwiki-langchain），与仓库里的 openwiki/ 说明页无关
+from routers import openwiki_router
+
+app.include_router(openwiki_router.router)
+
 # 挂载静态文件目录 (用于访问生成的媒体文件)
 # 使用与 media_tools 一致的根目录逻辑
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -299,8 +316,19 @@ api_key = get_api_key()
 @app.on_event("startup")
 async def startup_event():
     from utils.auth import validate_jwt_secret_on_startup
+    from utils.auth_db import init_db
 
     validate_jwt_secret_on_startup()
+    init_db()
+    try:
+        from core.dsh_runtime import ensure_bony_tools_mcp_server, ensure_dsh_ready
+
+        mcp_info = ensure_bony_tools_mcp_server()
+        logger.info("🧰 Bony tools MCP: %s", mcp_info)
+        dsh_info = ensure_dsh_ready()
+        logger.info("🧠 DeepSeek Harness runtime: %s", dsh_info)
+    except Exception as _dsh_err:
+        logger.warning("DeepSeek Harness readiness skipped: %s", _dsh_err)
     scheduler_service.start()
     logger.info("⏰ Scheduler started on app startup")
     try:
@@ -394,6 +422,13 @@ async def shutdown_event():
     scheduler_service.stop()
     logger.info("⏰ Scheduler stopped on app shutdown")
     try:
+        from core.dsh_runtime import shutdown_dsh_runtime
+
+        shutdown_dsh_runtime()
+        logger.info("🧠 DeepSeek Harness runtime closed")
+    except Exception as _dsh_close_err:
+        logger.warning("DeepSeek Harness shutdown skipped: %s", _dsh_close_err)
+    try:
         from agents.checkpoint import shutdown_checkpointer
 
         await shutdown_checkpointer()
@@ -442,26 +477,6 @@ try:
 except Exception as e:
     logger.error(f"Failed to initialize Reviewer Agent: {e}")
 
-@app.get("/api/lobster/config")
-async def get_lobster_config():
-    """获取 OpenClaw 节点配置"""
-    from tools.lobster_tools import get_nodes_config
-    return {"success": True, "nodes": get_nodes_config()}
-
-@app.post("/api/lobster/config")
-async def update_lobster_config(nodes: list):
-    """更新并持久化 OpenClaw 节点配置"""
-    from tools.lobster_tools import save_nodes_config
-    success = save_nodes_config(nodes)
-    return {"success": success}
-
-@app.get("/api/lobster/detect")
-async def detect_local_nodes():
-    """侦测本地 OpenClaw 节点"""
-    from tools.lobster_tools import scan_local_nodes
-    nodes = scan_local_nodes()
-    return {"success": True, "nodes": nodes}
-
 # ------------------------------------------------------------------
 # WebSocket & Agent Loop (保持不变)
 # ------------------------------------------------------------------
@@ -507,82 +522,9 @@ def _init_multi_agent_registry():
     from agents.image_sr_agent import get_image_sr_base_agent, AGENT_ID as ISR_ID, AGENT_DESCRIPTION as ISR_DESC, AGENT_CAPABILITIES as ISR_CAPS
     from agents.image_hd_agent import get_image_hd_base_agent, AGENT_ID as IHD_ID, AGENT_DESCRIPTION as IHD_DESC, AGENT_CAPABILITIES as IHD_CAPS
     from agents.long_video_agent import get_long_video_base_agent, AGENT_ID as LV_ID, AGENT_DESCRIPTION as LV_DESC, AGENT_CAPABILITIES as LV_CAPS
-    from agents.architect import get_architect_base_agent, AGENT_ID as ARCH_ID, AGENT_DESCRIPTION as ARCH_DESC, AGENT_CAPABILITIES as ARCH_CAPS
-    from agents.code_analyst_agent import (
-        get_code_analyst_base_agent,
-        AGENT_ID as CODE_ANALYST_ID,
-        AGENT_DESCRIPTION as CODE_ANALYST_DESC,
-        AGENT_CAPABILITIES as CODE_ANALYST_CAPS,
-    )
     from agents.copywriter_agent import get_copywriter_base_agent, AGENT_ID as COPY_ID, AGENT_DESCRIPTION as COPY_DESC, AGENT_CAPABILITIES as COPY_CAPS
     from agents.script_writer_agent import get_script_writer_base_agent, AGENT_ID as SCRIPT_ID, AGENT_DESCRIPTION as SCRIPT_DESC, AGENT_CAPABILITIES as SCRIPT_CAPS
     from agents.trend_analyst_agent import get_trend_analyst_base_agent, AGENT_ID as TREND_ID, AGENT_DESCRIPTION as TREND_DESC, AGENT_CAPABILITIES as TREND_CAPS
-    from agents.system_assistant_agent import (
-        get_system_assistant_base_agent,
-        AGENT_ID as SYS_ID,
-        AGENT_DESCRIPTION as SYS_DESC,
-        AGENT_CAPABILITIES as SYS_CAPS,
-    )
-    from agents.desktop_operator_agent import (
-        get_desktop_operator_base_agent,
-        AGENT_ID as DESKTOP_OP_ID,
-        AGENT_DESCRIPTION as DESKTOP_OP_DESC,
-        AGENT_CAPABILITIES as DESKTOP_OP_CAPS,
-    )
-    from agents.creative_desktop_agent import (
-        get_creative_desktop_base_agent,
-        AGENT_ID as CREATIVE_DESKTOP_ID,
-        AGENT_DESCRIPTION as CREATIVE_DESKTOP_DESC,
-        AGENT_CAPABILITIES as CREATIVE_DESKTOP_CAPS,
-    )
-    from agents.programmer_agent import (
-        get_programmer_base_agent,
-        AGENT_ID as PROG_ID,
-        AGENT_DESCRIPTION as PROG_DESC,
-        AGENT_CAPABILITIES as PROG_CAPS,
-    )
-    from agents.product_manager_agent import (
-        get_product_manager_base_agent,
-        AGENT_ID as PM_ID,
-        AGENT_DESCRIPTION as PM_DESC,
-        AGENT_CAPABILITIES as PM_CAPS,
-    )
-    from agents.legal_agent import (
-        get_legal_base_agent,
-        AGENT_ID as LEGAL_ID,
-        AGENT_DESCRIPTION as LEGAL_DESC,
-        AGENT_CAPABILITIES as LEGAL_CAPS,
-    )
-    from agents.ad_campaign_agent import (
-        get_ad_campaign_base_agent,
-        AGENT_ID as AD_ID,
-        AGENT_DESCRIPTION as AD_DESC,
-        AGENT_CAPABILITIES as AD_CAPS,
-    )
-    from agents.business_partnership_agent import (
-        get_business_partnership_base_agent,
-        AGENT_ID as BP_ID,
-        AGENT_DESCRIPTION as BP_DESC,
-        AGENT_CAPABILITIES as BP_CAPS,
-    )
-    from agents.procurement_agent import (
-        get_procurement_base_agent,
-        AGENT_ID as PROC_ID,
-        AGENT_DESCRIPTION as PROC_DESC,
-        AGENT_CAPABILITIES as PROC_CAPS,
-    )
-    from agents.game_art_agent import (
-        get_game_art_base_agent,
-        AGENT_ID as GA_ID,
-        AGENT_DESCRIPTION as GA_DESC,
-        AGENT_CAPABILITIES as GA_CAPS,
-    )
-    from agents.game_design_agent import (
-        get_game_design_base_agent,
-        AGENT_ID as GD_ID,
-        AGENT_DESCRIPTION as GD_DESC,
-        AGENT_CAPABILITIES as GD_CAPS,
-    )
 
     _registry.register(MEDIA_ID, get_media_base_agent, MEDIA_DESC, MEDIA_CAPS)
     _registry.register(CREATIVE_ID, get_creative_base_agent, CREATIVE_DESC, CREATIVE_CAPS)
@@ -593,22 +535,9 @@ def _init_multi_agent_registry():
     _registry.register(ISR_ID, get_image_sr_base_agent, ISR_DESC, ISR_CAPS)
     _registry.register(IHD_ID, get_image_hd_base_agent, IHD_DESC, IHD_CAPS)
     _registry.register(LV_ID, get_long_video_base_agent, LV_DESC, LV_CAPS)
-    _registry.register(ARCH_ID, get_architect_base_agent, ARCH_DESC, ARCH_CAPS)
-    _registry.register(CODE_ANALYST_ID, get_code_analyst_base_agent, CODE_ANALYST_DESC, CODE_ANALYST_CAPS)
     _registry.register(COPY_ID, get_copywriter_base_agent, COPY_DESC, COPY_CAPS)
     _registry.register(SCRIPT_ID, get_script_writer_base_agent, SCRIPT_DESC, SCRIPT_CAPS)
     _registry.register(TREND_ID, get_trend_analyst_base_agent, TREND_DESC, TREND_CAPS)
-    _registry.register(SYS_ID, get_system_assistant_base_agent, SYS_DESC, SYS_CAPS)
-    _registry.register(DESKTOP_OP_ID, get_desktop_operator_base_agent, DESKTOP_OP_DESC, DESKTOP_OP_CAPS)
-    _registry.register(CREATIVE_DESKTOP_ID, get_creative_desktop_base_agent, CREATIVE_DESKTOP_DESC, CREATIVE_DESKTOP_CAPS)
-    _registry.register(PROG_ID, get_programmer_base_agent, PROG_DESC, PROG_CAPS)
-    _registry.register(PM_ID, get_product_manager_base_agent, PM_DESC, PM_CAPS)
-    _registry.register(LEGAL_ID, get_legal_base_agent, LEGAL_DESC, LEGAL_CAPS)
-    _registry.register(AD_ID, get_ad_campaign_base_agent, AD_DESC, AD_CAPS)
-    _registry.register(BP_ID, get_business_partnership_base_agent, BP_DESC, BP_CAPS)
-    _registry.register(PROC_ID, get_procurement_base_agent, PROC_DESC, PROC_CAPS)
-    _registry.register(GA_ID, get_game_art_base_agent, GA_DESC, GA_CAPS)
-    _registry.register(GD_ID, get_game_design_base_agent, GD_DESC, GD_CAPS)
 
     # AI Short Drama / Podcast / Music
     from agents.short_drama_agent import get_short_drama_base_agent, AGENT_ID as SD_ID, AGENT_DESCRIPTION as SD_DESC, AGENT_CAPABILITIES as SD_CAPS
@@ -617,10 +546,6 @@ def _init_multi_agent_registry():
     _registry.register(SD_ID, get_short_drama_base_agent, SD_DESC, SD_CAPS)
     _registry.register(POD_ID, get_podcast_base_agent, POD_DESC, POD_CAPS)
     _registry.register(MU_ID, get_music_base_agent, MU_DESC, MU_CAPS)
-
-    # 🦞 龙虾流水线 Agent
-    from agents.lobster_bot import get_lobster_base_agent, AGENT_ID as LOBSTER_ID, AGENT_DESCRIPTION as LOBSTER_DESC, AGENT_CAPABILITIES as LOBSTER_CAPS
-    _registry.register(LOBSTER_ID, get_lobster_base_agent, LOBSTER_DESC, LOBSTER_CAPS)
 
     logger.info(f"✅ Multi-agent registry initialized with {len(_registry.agent_ids)} agents")
 
@@ -875,14 +800,6 @@ class ApprovalResolveRequest(BaseModel):
         default=False,
         description="批准后后台执行本地电脑动作 Resume（仅 metadata.source=local_computer）",
     )
-    auto_resume_system_assistant: bool = Field(
-        default=False,
-        description="批准后后台继续 System Assistant 任务（仅 metadata.source=system_assistant）",
-    )
-    auto_resume_programmer_agent: bool = Field(
-        default=False,
-        description="批准后后台继续 Programmer Agent 任务（仅 metadata.source=programmer_agent）",
-    )
     auto_resume_native_use: bool = Field(
         default=False,
         description="批准后后台继续原生桌面自动化（仅 metadata.source=native_use）",
@@ -1013,28 +930,6 @@ def _background_local_computer_resume(task_id: str) -> None:
         logger.error("Background local_computer resume failed for %s: %s", task_id, exc, exc_info=True)
 
 
-def _background_system_assistant_resume(task_id: str) -> None:
-    try:
-        from services import system_assistant_service
-
-        system_assistant_service.resume_task(task_id)
-    except ValueError as exc:
-        logger.warning("Background system_assistant resume skipped for %s: %s", task_id, exc)
-    except Exception as exc:
-        logger.error("Background system_assistant resume failed for %s: %s", task_id, exc, exc_info=True)
-
-
-def _background_programmer_agent_resume(task_id: str) -> None:
-    try:
-        from services import programmer_service
-
-        programmer_service.resume_task(task_id)
-    except ValueError as exc:
-        logger.warning("Background programmer_agent resume skipped for %s: %s", task_id, exc)
-    except Exception as exc:
-        logger.error("Background programmer_agent resume failed for %s: %s", task_id, exc, exc_info=True)
-
-
 def _background_native_use_resume(task_id: str) -> None:
     try:
         from services.native_use_service import resume_approved_native_use_task
@@ -1106,28 +1001,6 @@ async def api_creative_apps_plan(req: CreativeAppsPlanRequest):
     return {"success": True, "plan": plan}
 
 
-@app.get("/desktop/environment")
-async def api_desktop_environment(ensure_sidecar: bool = False):
-    """Desktop operator environment: platform, roots, creative apps, sidecar."""
-    from services import desktop_operator_service
-
-    return desktop_operator_service.get_environment(ensure_sidecar=ensure_sidecar)
-
-
-@app.post("/desktop/sidecar/ensure")
-async def api_desktop_sidecar_ensure():
-    """Try to start native sidecar and return health status."""
-    from services import desktop_operator_service
-
-    return desktop_operator_service.get_environment(ensure_sidecar=True)
-
-
-@app.get("/desktop/apps")
-async def api_desktop_apps(q: str = "", limit: int = 50):
-    from services import desktop_operator_service
-
-    return {"apps": desktop_operator_service.search_apps(q, limit=min(limit, 200))}
-
 
 @app.get("/figma-plugin/status")
 async def api_figma_plugin_status():
@@ -1172,42 +1045,6 @@ async def api_figma_plugin_response(session_id: str, body: dict):
         raise HTTPException(status_code=404, detail="session not found")
     return {"ok": True}
 
-
-@app.post("/desktop/automation/plan")
-async def api_desktop_automation_plan(req: DesktopAutomationPlanRequest):
-    from services import desktop_operator_service
-
-    try:
-        result = desktop_operator_service.plan_automation(
-            app_id=req.app_id,
-            mode=req.mode,
-            user_goal=req.user_goal,
-            blend_file=req.blend_file,
-            project_path=req.project_path,
-            uproject_file=req.uproject_file,
-            script_path=req.script_path,
-            execute_method=req.execute_method,
-            output_dir=req.output_dir,
-            extra_args=req.extra_args,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return {"success": True, **result}
-
-
-@app.post("/desktop/automation/run")
-async def api_desktop_automation_run(req: DesktopAutomationRunRequest):
-    from services import desktop_operator_service
-
-    try:
-        result = desktop_operator_service.submit_cli_execution(
-            req.plan,
-            req.working_dir,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    return result
 
 
 @app.post("/native-use/run")
@@ -1739,10 +1576,6 @@ async def api_approve(
                 "app_automation",
             }:
                 background_tasks.add_task(_background_local_computer_resume, task_id)
-            if req.auto_resume_system_assistant and approval_meta.get("source") == "system_assistant":
-                background_tasks.add_task(_background_system_assistant_resume, task_id)
-            if req.auto_resume_programmer_agent and approval_meta.get("source") == "programmer_agent":
-                background_tasks.add_task(_background_programmer_agent_resume, task_id)
             if req.auto_resume_native_use and approval_meta.get("source") == "native_use":
                 background_tasks.add_task(_background_native_use_resume, task_id)
         return result
@@ -1764,8 +1597,16 @@ async def api_deny(approval_id: str, req: ApprovalResolveRequest = ApprovalResol
 
 @app.get("/multi-agent/agents")
 async def api_list_agents():
-    """列出所有已注册的 Agent"""
-    return {"agents": _registry.list_all()}
+    """列出所有已注册的 Agent，以及当前对话回合运行时。"""
+    from core.dsh_runtime import agent_turn_runtime, ai_runtime
+
+    runtime = agent_turn_runtime()
+    turn_path = "dsh-sdk+mcp" if runtime == "deepseek-harness" else "legacy-react"
+    agents = [
+        {**item, "runtime": runtime, "turn_path": turn_path}
+        for item in _registry.list_all()
+    ]
+    return {"ai_runtime": ai_runtime(), "agent_runtime": runtime, "agents": agents}
 
 
 @app.get("/multi-agent/traces")
@@ -1841,7 +1682,17 @@ async def api_stream_multi_agent(req: MultiAgentRequest):
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok"}
+    from core.dsh_runtime import agent_turn_runtime, ai_runtime, describe_dsh_binary
+
+    runtime = agent_turn_runtime()
+    body = {
+        "status": "ok",
+        "ai_runtime": ai_runtime(),
+        "agent_runtime": runtime,
+    }
+    if runtime == "deepseek-harness":
+        body["dsh_binary"] = describe_dsh_binary()
+    return body
 
 
 # ============================================================
@@ -2015,295 +1866,6 @@ async def api_refresh_financial_news():
         return {"success": False, "error": str(e)}
 
 
-# ============================================================
-# 🦞 龙虾流水线 (Lobster Pipeline) API
-# ============================================================
-
-from tools.social_trending import load_social_trending, fetch_social_trending
-
-
-class LobsterRunRequest(BaseModel):
-    trend_platforms: List[str] = []
-    publish_platforms: List[str] = []
-    limit: int = 8
-
-
-@app.post("/api/lobster/run")
-async def api_run_lobster_pipeline(req: LobsterRunRequest):
-    """
-    🦞 启动龙虾流水线：热点收集 → AI克隆内容 → 自动发布。
-    支持异步执行，返回完整流水线报告。
-    """
-    try:
-        import asyncio
-        from agents.lobster_bot import run_lobster_pipeline
-        logger.info(f"🦞 Lobster pipeline started: trend={req.trend_platforms}, publish={req.publish_platforms}")
-        result = await asyncio.to_thread(
-            run_lobster_pipeline,
-            req.trend_platforms,
-            req.publish_platforms,
-            req.limit,
-        )
-        return {"success": True, **result}
-    except Exception as e:
-        logger.error(f"Lobster pipeline error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/lobster/status")
-async def api_lobster_status():
-    """检查 OpenClaw (龙虾) 本地服务状态和最近的社交热点数据"""
-    from tools.lobster_tools import check_openclaw_status
-    openclaw_status = await asyncio.to_thread(check_openclaw_status.invoke, {})
-    social_data = load_social_trending()
-    return {
-        "openclaw": openclaw_status,
-        "social_trending": {
-            "fetched_at": social_data.get("fetched_at"),
-            "total": social_data.get("summary", {}).get("total", 0),
-        }
-    }
-
-
-@app.get("/api/lobster/trending")
-async def api_get_social_trending():
-    """获取最近一次的社交热点数据缓存"""
-    data = load_social_trending()
-    if not data.get("fetched_at"):
-        import asyncio
-        data = await asyncio.to_thread(fetch_social_trending, ["bilibili"], 8)
-    return data
-
-
-@app.post("/api/lobster/trending/refresh")
-async def api_refresh_social_trending():
-    """强制刷新社交平台热点"""
-    try:
-        import asyncio
-        data = await asyncio.to_thread(
-            fetch_social_trending,
-            ["bilibili", "douyin", "xiaohongshu"],
-            10,
-        )
-        return {"success": True, "data": data}
-    except Exception as e:
-        logger.error(f"Failed to refresh social trending: {e}")
-        return {"success": False, "error": str(e)}
-
-
-class LobsterChatRequest(BaseModel):
-    message: str
-    node_id: str = "auto"
-
-@app.post("/api/lobster/chat")
-async def api_lobster_chat(req: LobsterChatRequest):
-    """直接与 OpenClaw Agent 对话 (受控节点)"""
-    from tools.lobster_tools import send_task_to_openclaw
-    try:
-        if not req.message or not req.message.strip():
-            raise HTTPException(status_code=400, detail="Message cannot be empty")
-
-        result = await asyncio.to_thread(send_task_to_openclaw.invoke, {"task": req.message, "node_id": req.node_id})
-        return {"success": True, "reply": result}
-    except Exception as e:
-        logger.error(f"Lobster chat error: {e}")
-        return {"success": False, "error": str(e)}
-
-@app.get("/api/lobster/nodes")
-async def api_lobster_nodes():
-    """获取所有 OpenClaw 节点及其状态"""
-    from tools.lobster_tools import get_nodes_config, OPENCLAW_TIMEOUT
-    import requests
-    import subprocess
-    try:
-        nodes = get_nodes_config()
-        results = []
-        enriched_nodes = []
-
-        for node in nodes:
-            node_id = node.get("id")
-            url = node.get("url", "")
-            name = node.get("name", node_id)
-
-            status = {"online": False, "methods": []}
-
-            # 检查网络
-            try:
-                # 快速检查 Web (只要有响应哪怕是 401 也算在线)
-                r = requests.get(url, timeout=1)
-                if r.status_code < 500:
-                    status["online"] = True
-                    status["methods"].append("Web")
-                elif r.status_code == 502:
-                    # 本地代理有时返回 502，但在本地端口段也算存在
-                    status["online"] = True
-                    status["methods"].append("ProxyHit")
-            except:
-                pass
-
-            # 检查 REST (兼容 401 情况)
-            try:
-                # 只发一个 GET 试试 models 列表，比较轻量
-                r = requests.get(f"{url.rstrip('/')}/v1/models", timeout=1)
-                if r.status_code in [200, 401]:
-                    status["online"] = True
-                    status["methods"].append("REST")
-            except:
-                pass
-
-            # 检查 CLI (仅限本地)
-            if node.get("type") == "local":
-                try:
-                    r = subprocess.run(["openclaw", "--version"], capture_output=True, timeout=1)
-                    if r.returncode == 0:
-                        # 即使网络不通，CLI 通也算在线 (但目前前端主要调 API)
-                        status["methods"].append("CLI")
-                except:
-                    pass
-
-            node["online"] = status["online"]
-            node["methods"] = status["methods"]
-            enriched_nodes.append(node)
-
-            icon = "✅" if status["online"] else "❌"
-            results.append(f"{icon} **{name}** ({node_id}): {','.join(status['methods']) if status['methods'] else '无可用通信方式'}")
-
-        return {
-            "success": True,
-            "nodes": enriched_nodes,
-            "report": "🦞 **OpenClaw 节点状态报告:**\n\n" + "\n".join(results)
-        }
-    except Exception as e:
-        logger.error(f"Failed to get lobster nodes: {e}")
-        return {"success": False, "error": str(e)}
-
-class LobsterGroupChatRequest(BaseModel):
-    message: str
-
-@app.post("/api/lobster/group-chat")
-async def api_lobster_group_chat(req: LobsterGroupChatRequest):
-    """OpenClaw A2A 群聊 (互动协同模式)"""
-    from tools.lobster_tools import coordinate_a2a_discussion
-    try:
-        if not req.message or not req.message.strip():
-            raise HTTPException(status_code=400, detail="Message cannot be empty")
-
-        result = await asyncio.to_thread(coordinate_a2a_discussion.invoke, {"task": req.message})
-        return {"success": True, "reply": result}
-    except Exception as e:
-        logger.error(f"Lobster group chat error: {e}")
-        return {"success": False, "error": str(e)}
-
-
-# --- Hermes Agent API ---
-
-class HermesChatRequest(BaseModel):
-    message: str
-    instance_id: str = "local"
-
-
-class HermesSidecarRequest(BaseModel):
-    message: str
-    session_source: Dict[str, Any] = Field(default_factory=dict)
-    reply_target: Optional[str] = None
-    agent_id: Optional[str] = None
-
-
-class HermesSkillSyncRequest(BaseModel):
-    direction: str = Field(default="from_hermes", description="from_hermes | to_hermes | both")
-    dry_run: bool = False
-
-
-@app.get("/api/hermes/config")
-async def get_hermes_config():
-    from services.hermes_runtime import get_instances_config
-
-    return {"success": True, "instances": get_instances_config()}
-
-
-@app.post("/api/hermes/config")
-async def update_hermes_config(instances: list):
-    from services.hermes_runtime import save_instances_config
-
-    if save_instances_config(instances):
-        return {"success": True, "message": "Hermes config saved"}
-    raise HTTPException(status_code=500, detail="Failed to save Hermes config")
-
-
-@app.get("/api/hermes/status")
-async def api_hermes_status():
-    from services.hermes_runtime import build_hermes_health, probe_gateway_status, probe_hermes_status
-
-    health = build_hermes_health()
-    return {
-        "success": True,
-        "hermes": health,
-        "status": probe_hermes_status(),
-        "gateway": probe_gateway_status(),
-    }
-
-
-@app.post("/api/hermes/credentials/sync")
-async def api_hermes_credentials_sync():
-    from services.hermes_env_bridge import credential_bridge_status, sync_hermes_dotenv
-
-    result = await asyncio.to_thread(sync_hermes_dotenv)
-    return {"success": bool(result.get("synced")), "sync": result, "bridge": credential_bridge_status()}
-
-
-@app.post("/api/hermes/chat")
-async def api_hermes_chat(req: HermesChatRequest):
-    from tools.hermes_tools import send_task_to_hermes
-
-    try:
-        if not req.message or not req.message.strip():
-            raise HTTPException(status_code=400, detail="Message cannot be empty")
-        result = await asyncio.to_thread(
-            send_task_to_hermes.invoke,
-            {"task": req.message, "instance_id": req.instance_id},
-        )
-        return {"success": True, "reply": result}
-    except Exception as e:
-        logger.error("Hermes chat error: %s", e)
-        return {"success": False, "error": str(e)}
-
-
-@app.post("/api/hermes/sidecar/chat")
-async def api_hermes_sidecar_chat(req: HermesSidecarRequest):
-    from services.hermes_sidecar import run_sidecar_chat
-
-    try:
-        if not req.message or not req.message.strip():
-            raise HTTPException(status_code=400, detail="Message cannot be empty")
-        result = await run_sidecar_chat(
-            req.message,
-            session_source=req.session_source,
-            reply_target=req.reply_target,
-            agent_id=req.agent_id,
-        )
-        return result
-    except Exception as e:
-        logger.error("Hermes sidecar error: %s", e)
-        return {"success": False, "error": str(e)}
-
-
-@app.post("/api/hermes/skills/sync")
-async def api_hermes_skills_sync(req: HermesSkillSyncRequest):
-    from services.skill_sync import sync_from_hermes, sync_to_hermes
-
-    direction = (req.direction or "from_hermes").lower()
-    results: Dict[str, Any] = {"success": True, "direction": direction, "dry_run": req.dry_run}
-    try:
-        if direction in {"from_hermes", "both"}:
-            results["from_hermes"] = await asyncio.to_thread(sync_from_hermes, dry_run=req.dry_run)
-        if direction in {"to_hermes", "both"}:
-            results["to_hermes"] = await asyncio.to_thread(sync_to_hermes, dry_run=req.dry_run)
-        return results
-    except Exception as e:
-        logger.error("Hermes skill sync error: %s", e)
-        return {"success": False, "error": str(e)}
-
-
 @app.get("/config/provider")
 async def api_get_provider_config():
     """获取当前 LLM 供应商配置"""
@@ -2315,6 +1877,7 @@ async def api_get_provider_config():
         get_current_model,
         get_vision_model,
         get_alibaba_base_url,
+        get_freellm_base_url,
         PROVIDERS,
         fetch_openrouter_models,
         _OPENROUTER_CACHE,
@@ -2346,7 +1909,13 @@ async def api_get_provider_config():
                 "has_key": bool(get_api_key(pid)),
                 # 须含通义「ALIBABA 或 DASHSCOPE」合并结果，供 Next /api/chat 等只读单字段的消费者使用
                 "api_key_value": (get_api_key(pid) or "").strip(),
-                "base_url": get_alibaba_base_url() if pid == "alibaba" else p.base_url,
+                "base_url": (
+                    get_alibaba_base_url()
+                    if pid == "alibaba"
+                    else get_freellm_base_url()
+                    if pid == "freellm"
+                    else p.base_url
+                ),
                 "extra_keys": [
                     {
                         "env_var": k,
@@ -2377,17 +1946,44 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
     - 修改当前模型
     - 保存 API Key 到 .env 并注入到环境变量
     """
-    from core.llm_provider import PROVIDERS, get_provider_config, get_api_key, get_provider_id, get_current_model
+    from core.llm_provider import (
+        PROVIDERS,
+        LLMAccessError,
+        _normalize_provider_id,
+        clean_provider_api_keys,
+        get_provider_config,
+        get_api_key,
+        get_provider_id,
+        get_current_model,
+    )
 
     changes = []
 
-    # 1. 更新供应商
+    cleaned_keys = None
+    if req.api_keys:
+        valid_env_vars = {p.api_key_env for p in PROVIDERS.values()}
+        for p in PROVIDERS.values():
+            for k in p.extra_keys or []:
+                valid_env_vars.add(k)
+        # Model Studio / 通义自定义网关地址
+        valid_env_vars.update({"DASHSCOPE_BASE_URL", "ALIBABA_BASE_URL", "DEEPSEEK_BASE_URL"})
+        for env_var in req.api_keys:
+            if env_var not in valid_env_vars:
+                raise HTTPException(status_code=400, detail=f"Unknown env var: {env_var}")
+        try:
+            cleaned_keys = clean_provider_api_keys(req.api_keys)
+        except LLMAccessError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+
+    # 1. 更新供应商。别名收成规范 id 再保存，列表里不会多出第二家。
+    canonical_provider = None
     if req.provider:
-        if req.provider not in PROVIDERS:
+        canonical_provider = _normalize_provider_id(req.provider)
+        if canonical_provider not in PROVIDERS:
             raise HTTPException(status_code=400, detail=f"Unknown provider: {req.provider}")
-        os.environ["LLM_PROVIDER"] = req.provider
-        changes.append(f"LLM_PROVIDER={req.provider}")
-        logger.info(f"Switched LLM provider to: {req.provider}")
+        os.environ["LLM_PROVIDER"] = canonical_provider
+        changes.append(f"LLM_PROVIDER={canonical_provider}")
+        logger.info(f"Switched LLM provider to: {canonical_provider}")
 
         # 切换供应商时，如果没有显式指定模型，自动清除自定义模型让它用新供应商默认的
         if not req.model:
@@ -2400,21 +1996,12 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
         changes.append(f"LLM_MODEL={req.model}")
         logger.info(f"Switched LLM model to: {req.model}")
 
-    # 3. 更新 API Keys
-    if req.api_keys:
-        valid_env_vars = {p.api_key_env for p in PROVIDERS.values()}
-        for p in PROVIDERS.values():
-            for k in p.extra_keys or []:
-                valid_env_vars.add(k)
-        # Model Studio / 通义自定义网关地址
-        valid_env_vars.update({"DASHSCOPE_BASE_URL", "ALIBABA_BASE_URL"})
-        for env_var, value in req.api_keys.items():
-            if env_var not in valid_env_vars:
-                raise HTTPException(status_code=400, detail=f"Unknown env var: {env_var}")
-            if value:  # 非空才设置
-                os.environ[env_var] = value
-                changes.append(f"{env_var}=***")
-                logger.info(f"Updated API key: {env_var}")
+    # 3. 写入已校验的 API Keys
+    if cleaned_keys:
+        for env_var, value in cleaned_keys.items():
+            os.environ[env_var] = value
+            changes.append(f"{env_var}=***")
+            logger.info("Updated API key slot: %s", env_var)
 
     # 4. 更新 Video/Audio Provider
     if req.video_provider:
@@ -2425,15 +2012,26 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
         os.environ["AUDIO_PROVIDER"] = req.audio_provider
         changes.append(f"AUDIO_PROVIDER={req.audio_provider}")
 
-    # 5. 持久化到 .env
+    # 5. 持久化到 .env（写入清洗后的密钥，不把原样引号留在文件里）
     env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    _persist_env_changes(env_file, req.provider, req.model, req.api_keys, req.video_provider, req.audio_provider)
+    _persist_env_changes(env_file, canonical_provider, req.model, cleaned_keys, req.video_provider, req.audio_provider)
 
-    # 6. Invalidate graph cache so the next request uses the new LLM config
+    # 6. 下次对话必须用新配置：清图缓存、Agent 单例和已启动的 Harness
     try:
         from agents.orchestrator import clear_graph_cache
         clear_graph_cache()
-        logger.info("🗑️ Graph cache cleared after provider update")
+        logger.info("Graph cache cleared after provider update")
+    except Exception:
+        pass
+    try:
+        from agents.registry import AgentRegistry
+        AgentRegistry().invalidate_all()
+    except Exception:
+        pass
+    try:
+        from core.dsh_runtime import shutdown_dsh_runtime
+        shutdown_dsh_runtime()
+        logger.info("DeepSeek Harness pool closed after provider update")
     except Exception:
         pass
 
@@ -2494,59 +2092,6 @@ def _persist_env_changes(env_file: str, provider: Optional[str], model: Optional
     with open(env_file, 'w') as f:
         for k, v in existing.items():
             f.write(f"{k}={v}\n")
-
-# ===========================================
-# Coding 引擎配置 API（Claude Code 专用密钥，与主聊天 LLM 分离）
-# ===========================================
-
-class CodingConfigUpdateRequest(BaseModel):
-    provider: Optional[str] = None  # auto | anthropic | openrouter | custom
-    api_key: Optional[str] = None   # 写入 CODING_API_KEY
-    base_url: Optional[str] = None    # 写入 CODING_BASE_URL
-    model: Optional[str] = None       # 写入 CODING_MODEL
-
-
-@app.get("/config/coding")
-async def api_get_coding_config():
-    from core.coding_provider import get_coding_config_summary
-
-    return get_coding_config_summary()
-
-
-@app.post("/config/coding")
-async def api_update_coding_config(req: CodingConfigUpdateRequest):
-    from core.coding_provider import (
-        CODING_PROVIDERS,
-        apply_coding_config_update,
-        get_coding_config_summary,
-        persist_coding_env,
-    )
-
-    try:
-        changes = apply_coding_config_update(
-            provider=req.provider,
-            api_key=req.api_key,
-            base_url=req.base_url,
-            model=req.model,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    persist_coding_env(
-        env_file,
-        provider=req.provider,
-        api_key=req.api_key,
-        base_url=req.base_url,
-        model=req.model,
-    )
-
-    for line in changes:
-        logger.info("Coding config updated: %s", line)
-
-    summary = get_coding_config_summary()
-    return {"success": True, "changes": changes, **summary}
-
 
 # ===========================================
 # 媒体模型配置 API
@@ -2897,57 +2442,6 @@ async def api_computer_use_run(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/claude-code/health")
-async def api_claude_code_health():
-    from routers.claude_code_router import api_claude_code_health as _health
-
-    return await _health()
-
-
-@app.post("/claude-code/stream")
-async def api_claude_code_stream(body: dict):
-    from routers.claude_code_router import ClaudeCodeStreamBody, api_claude_code_stream as _stream
-
-    return await _stream(ClaudeCodeStreamBody.model_validate(body))
-
-
-@app.post("/claude-code/permission")
-async def api_claude_code_permission(body: dict):
-    from routers.claude_code_router import ClaudeCodePermissionBody, api_claude_code_permission as _perm
-
-    return await _perm(ClaudeCodePermissionBody.model_validate(body))
-
-
-@app.get("/claude-code/commands")
-async def api_claude_code_commands(workspace_root: str = ""):
-    from routers.claude_code_router import api_claude_code_commands as _commands
-
-    return await _commands(workspace_root or None)
-
-
-class GitCommitMessageRequest(BaseModel):
-    branch: str = ""
-    changed_files: list[str] = Field(default_factory=list)
-    stat: str = ""
-    diff: str = ""
-    hint: str = ""
-
-
-@app.post("/tools/git/commit-message")
-async def api_git_commit_message(body: GitCommitMessageRequest):
-    from services.git_commit_message import suggest_commit_message
-
-    try:
-        return await suggest_commit_message(
-            branch=body.branch,
-            changed_files=body.changed_files,
-            stat=body.stat,
-            diff=body.diff,
-            hint=body.hint,
-        )
-    except Exception as e:
-        logger.error("[api] /tools/git/commit-message error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/tools/moderation/rules")
@@ -4445,36 +3939,6 @@ class LocalComputerActionRequest(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
-class SystemAssistantRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class ProgrammerRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class ProductManagerRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class LegalAdvisorRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class AdCampaignRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
 class ShortDramaRunRequest(BaseModel):
     recipe_id: str = Field(..., min_length=1, max_length=120)
     params: Dict[str, Any] = Field(default_factory=dict)
@@ -4491,36 +3955,6 @@ class MusicRunRequest(BaseModel):
     recipe_id: str = Field(..., min_length=1, max_length=120)
     params: Dict[str, Any] = Field(default_factory=dict)
     trace_id: Optional[str] = None
-
-
-class ProcurementAssistantRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class BusinessPartnershipRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class GameArtRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class GameDesignRunRequest(BaseModel):
-    recipe_id: str = Field(..., min_length=1, max_length=120)
-    params: Dict[str, Any] = Field(default_factory=dict)
-    trace_id: Optional[str] = None
-
-
-class SystemAssistantCatalogRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=120)
-    packages: Dict[str, str] = Field(default_factory=dict)
-    category: str = Field(default="custom", max_length=64)
 
 
 class DesktopAutomationPlanRequest(BaseModel):
@@ -4732,257 +4166,6 @@ async def api_computer_action_rollback(task_id: str):
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-# ── System Assistant API ───────────────────────────────────────────────────
-from core.app_catalog import add_custom_app, get_app, list_apps, search_apps
-from core.system_recipes import list_recipes
-from services import system_assistant_service
-
-
-@app.get("/system-assistant/recipes")
-async def api_system_assistant_recipes(category: Optional[str] = None):
-    return {"recipes": list_recipes(category=category)}
-
-
-@app.get("/system-assistant/environment")
-async def api_system_assistant_environment(client_platform: Optional[str] = None):
-    return system_assistant_service.get_environment(client_platform)
-
-
-@app.get("/system-assistant/suggestions")
-async def api_system_assistant_suggestions(client_platform: Optional[str] = None):
-    return system_assistant_service.get_suggestions(client_platform=client_platform)
-
-
-@app.get("/system-assistant/catalog")
-async def api_system_assistant_catalog(query: Optional[str] = None, category: Optional[str] = None):
-    return {"apps": list_apps(query=query, category=category)}
-
-
-@app.post("/system-assistant/catalog")
-async def api_system_assistant_catalog_add(req: SystemAssistantCatalogRequest):
-    entry = add_custom_app(name=req.name, packages=req.packages, category=req.category)
-    return {"success": True, "app": entry}
-
-
-@app.get("/system-assistant/diagnostics/quick")
-async def api_system_assistant_quick_diagnostics():
-    return system_assistant_service.quick_diagnostics()
-
-
-@app.post("/system-assistant/run")
-async def api_system_assistant_run(req: SystemAssistantRunRequest):
-    try:
-        return system_assistant_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/system-assistant/tasks/{task_id}")
-async def api_system_assistant_task(task_id: str):
-    task = system_assistant_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-@app.post("/system-assistant/tasks/{task_id}/resume")
-async def api_system_assistant_task_resume(task_id: str):
-    try:
-        return system_assistant_service.resume_task(task_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-
-
-@app.post("/system-assistant/tasks/{task_id}/cancel")
-async def api_system_assistant_task_cancel(task_id: str):
-    from utils.task_manager import task_manager
-
-    task = task_manager.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    task_manager.update_task(task_id, status="cancelled", message="已取消")
-    return {"success": True, "task_id": task_id}
-
-
-# ── Programmer Agent API ───────────────────────────────────────────────────
-from core.programmer_recipes import list_recipes as list_programmer_recipes
-from services import programmer_service
-
-
-@app.get("/programmer/recipes")
-async def api_programmer_recipes(category: Optional[str] = None):
-    return {"recipes": list_programmer_recipes(category=category)}
-
-
-@app.get("/programmer/environment")
-async def api_programmer_environment():
-    return programmer_service.get_environment()
-
-
-@app.get("/programmer/suggestions")
-async def api_programmer_suggestions():
-    return programmer_service.get_suggestions()
-
-
-@app.get("/programmer/components")
-async def api_programmer_components():
-    from core.infra_components import list_components
-
-    return {"components": list_components()}
-
-
-@app.post("/programmer/run")
-async def api_programmer_run(req: ProgrammerRunRequest):
-    try:
-        return programmer_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/programmer/tasks/{task_id}")
-async def api_programmer_task(task_id: str):
-    task = programmer_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-@app.post("/programmer/tasks/{task_id}/resume")
-async def api_programmer_task_resume(task_id: str):
-    try:
-        return programmer_service.resume_task(task_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-
-
-# ── Product Manager Agent API ──────────────────────────────────────────────
-from core.product_manager_recipes import list_recipes as list_product_manager_recipes
-from services import product_manager_service
-
-
-@app.get("/product-manager/recipes")
-async def api_product_manager_recipes(category: Optional[str] = None):
-    return {"recipes": list_product_manager_recipes(category=category)}
-
-
-@app.get("/product-manager/environment")
-async def api_product_manager_environment():
-    return product_manager_service.get_environment()
-
-
-@app.get("/product-manager/suggestions")
-async def api_product_manager_suggestions():
-    return product_manager_service.get_suggestions()
-
-
-@app.post("/product-manager/run")
-async def api_product_manager_run(req: ProductManagerRunRequest):
-    try:
-        return product_manager_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/product-manager/tasks/{task_id}")
-async def api_product_manager_task(task_id: str):
-    task = product_manager_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Legal Advisor Agent API ────────────────────────────────────────────────
-from core.legal_recipes import list_recipes as list_legal_recipes
-from services import legal_service
-
-
-@app.get("/legal-advisor/recipes")
-async def api_legal_advisor_recipes(category: Optional[str] = None):
-    return {"recipes": list_legal_recipes(category=category)}
-
-
-@app.get("/legal-advisor/environment")
-async def api_legal_advisor_environment():
-    return legal_service.get_environment()
-
-
-@app.get("/legal-advisor/suggestions")
-async def api_legal_advisor_suggestions():
-    return legal_service.get_suggestions()
-
-
-@app.post("/legal-advisor/run")
-async def api_legal_advisor_run(req: LegalAdvisorRunRequest):
-    try:
-        return legal_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/legal-advisor/tasks/{task_id}")
-async def api_legal_advisor_task(task_id: str):
-    task = legal_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Ad Campaign Assistant API ──────────────────────────────────────────────
-from core.ad_campaign_recipes import list_recipes as list_ad_campaign_recipes
-from services import ad_campaign_service
-
-
-@app.get("/ad-campaign/recipes")
-async def api_ad_campaign_recipes(category: Optional[str] = None):
-    return {"recipes": list_ad_campaign_recipes(category=category)}
-
-
-@app.get("/ad-campaign/environment")
-async def api_ad_campaign_environment():
-    return ad_campaign_service.get_environment()
-
-
-@app.get("/ad-campaign/suggestions")
-async def api_ad_campaign_suggestions():
-    return ad_campaign_service.get_suggestions()
-
-
-@app.post("/ad-campaign/run")
-async def api_ad_campaign_run(req: AdCampaignRunRequest):
-    try:
-        return ad_campaign_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/ad-campaign/tasks/{task_id}")
-async def api_ad_campaign_task(task_id: str):
-    task = ad_campaign_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
 # ── AI Short Drama API ─────────────────────────────────────────────────────
 from core.short_drama_recipes import list_recipes as list_short_drama_recipes
 from services import short_drama_service
@@ -5108,166 +4291,6 @@ async def api_music_run(req: MusicRunRequest, background_tasks: BackgroundTasks)
 @app.get("/music/tasks/{task_id}")
 async def api_music_task(task_id: str):
     task = music_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Business Partnership Assistant API ─────────────────────────────────────
-from core.business_partnership_recipes import list_recipes as list_business_partnership_recipes
-from services import business_partnership_service
-
-
-@app.get("/business-partnership/recipes")
-async def api_business_partnership_recipes(category: Optional[str] = None):
-    return {"recipes": list_business_partnership_recipes(category=category)}
-
-
-@app.get("/business-partnership/environment")
-async def api_business_partnership_environment():
-    return business_partnership_service.get_environment()
-
-
-@app.get("/business-partnership/suggestions")
-async def api_business_partnership_suggestions():
-    return business_partnership_service.get_suggestions()
-
-
-@app.post("/business-partnership/run")
-async def api_business_partnership_run(req: BusinessPartnershipRunRequest):
-    try:
-        return business_partnership_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/business-partnership/tasks/{task_id}")
-async def api_business_partnership_task(task_id: str):
-    task = business_partnership_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Procurement Assistant API ───────────────────────────────────────────────
-from core.procurement_recipes import list_recipes as list_procurement_recipes
-from services import procurement_service
-
-
-@app.get("/procurement-assistant/recipes")
-async def api_procurement_assistant_recipes(category: Optional[str] = None):
-    return {"recipes": list_procurement_recipes(category=category)}
-
-
-@app.get("/procurement-assistant/environment")
-async def api_procurement_assistant_environment():
-    return procurement_service.get_environment()
-
-
-@app.get("/procurement-assistant/suggestions")
-async def api_procurement_assistant_suggestions():
-    return procurement_service.get_suggestions()
-
-
-@app.post("/procurement-assistant/run")
-async def api_procurement_assistant_run(req: ProcurementAssistantRunRequest):
-    try:
-        return procurement_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/procurement-assistant/tasks/{task_id}")
-async def api_procurement_assistant_task(task_id: str):
-    task = procurement_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Game Art Agent API ─────────────────────────────────────────────────────
-from core.game_art_recipes import list_recipes as list_game_art_recipes
-from services import game_art_service
-
-
-@app.get("/game-art/recipes")
-async def api_game_art_recipes(category: Optional[str] = None):
-    return {"recipes": list_game_art_recipes(category=category)}
-
-
-@app.get("/game-art/environment")
-async def api_game_art_environment():
-    return game_art_service.get_environment()
-
-
-@app.get("/game-art/suggestions")
-async def api_game_art_suggestions():
-    return game_art_service.get_suggestions()
-
-
-@app.post("/game-art/run")
-async def api_game_art_run(req: GameArtRunRequest):
-    try:
-        return game_art_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/game-art/tasks/{task_id}")
-async def api_game_art_task(task_id: str):
-    task = game_art_service.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return task
-
-
-# ── Game Design Agent API ──────────────────────────────────────────────────
-from core.game_design_recipes import list_recipes as list_game_design_recipes
-from services import game_design_service
-
-
-@app.get("/game-design/recipes")
-async def api_game_design_recipes(category: Optional[str] = None):
-    return {"recipes": list_game_design_recipes(category=category)}
-
-
-@app.get("/game-design/environment")
-async def api_game_design_environment():
-    return game_design_service.get_environment()
-
-
-@app.get("/game-design/suggestions")
-async def api_game_design_suggestions():
-    return game_design_service.get_suggestions()
-
-
-@app.post("/game-design/run")
-async def api_game_design_run(req: GameDesignRunRequest):
-    try:
-        return game_design_service.start_recipe(
-            req.recipe_id,
-            req.params,
-            trace_id=req.trace_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-
-@app.get("/game-design/tasks/{task_id}")
-async def api_game_design_task(task_id: str):
-    task = game_design_service.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     return task

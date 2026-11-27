@@ -46,22 +46,6 @@
         "usersAdmin": "Users",
         "moreComputerUse": "Computer Use",
         "moreComputerUseDesc": "Playwright browser automation",
-        "moreSystemAssistant": "System Assistant",
-        "moreSystemAssistantDesc": "Install apps, fix network, organize files",
-        "moreDesktopOperator": "Desktop Operator",
-        "moreDesktopOperatorDesc": "Blender/PS/Unity · launch apps · GUI automation",
-        "moreProgrammer": "Programmer Agent",
-        "moreProgrammerDesc": "Git/SSH · Redis/MySQL/MongoDB · infra ops",
-        "moreProductManager": "Product Manager Agent",
-        "moreProductManagerDesc": "Market insight · ideas · product iteration · growth ops",
-        "moreLegalAdvisor": "Legal Advisor Agent",
-        "moreLegalAdvisorDesc": "Case research · compliance audit · regulations · contract & finance",
-        "moreClaudeCode": "Claude Code",
-        "moreClaudeCodeDesc": "Analyze, edit, and test code in your workspace",
-        "moreOpenClaw": "OpenClaw",
-        "moreOpenClawDesc": "Distributed agent network",
-        "moreHermes": "Hermes Agent",
-        "moreHermesDesc": "Hermes console & workflows",
         "moreLarkCli": "Lark CLI",
         "moreLarkCliDesc": "Feishu/Lark CLI playground",
         "moreCustomerService": "AI customer service",
@@ -97,105 +81,15 @@
             "mediaShortDrama": "AI Short Drama",
             "mediaMusic": "AI Music",
             "computerUse": "Computer Use",
-            "claudeCode": "Claude Code",
-            "openclaw": "OpenClaw",
-            "hermesAgent": "Hermes Agent",
             "platforms": "Platforms",
             "larkCli": "Lark CLI",
             "architecture": "Architecture",
+            "openwiki": "OpenWiki",
             "workflows": "Workflows",
             "workflowNew": "New workflow",
             "mealReceipt": "Meal Receipts",
-            "customerService": "AI customer service",
-            "systemAssistant": "System Assistant",
-            "desktopOperator": "Desktop Operator",
-            "programmer": "Programmer Agent",
-            "productManager": "Product Manager Agent",
-            "legalAdvisor": "Legal Advisor Agent",
-            "adCampaign": "Ad Campaign Agent",
-            "businessPartnership": "Business Partnership Agent",
-            "procurementAssistant": "Procurement Assistant",
-            "gameArt": "Game Art Agent",
-            "gameDesign": "Game Design Agent",
-            "creativeApps": "Creative Apps",
-            "creativeAppFigma": "Figma Agent",
-            "creativeAppBlender": "Blender Agent",
-            "creativeAppPhotoshop": "Photoshop Agent",
-            "creativeAppUnity": "Unity Agent",
-            "creativeAppUnreal": "Unreal Agent"
+            "customerService": "AI customer service"
         }
-    },
-    "creativeApps": {
-        "title": "Creative Apps",
-        "subtitle": "Connect local design and creative tools, check installation status, and launch automation scripts",
-        "back": "Back",
-        "loading": "Loading creative apps…",
-        "loadProfilesError": "Failed to load app profiles",
-        "loadEnvError": "Failed to load desktop environment",
-        "loadError": "Loading failed",
-        "planFailed": "Failed to generate launch plan",
-        "runFailed": "Launch failed",
-        "installed": "Installed",
-        "notInstalled": "Not detected",
-        "scriptLanguages": "Supported interfaces",
-        "executablePath": "Executable path",
-        "riskNotes": "Safety notes",
-        "launchApp": "Launch app",
-        "openWeb": "Open download page",
-        "launchSuccess": "{name} launch request submitted",
-        "launchPendingApproval": "{name} launch request submitted; it will run after approval",
-        "automation": "Automation",
-        "docs": "Docs",
-        "moreTools": "More tools",
-        "categories": {
-            "3d_dcc": "3D DCC",
-            "game_engine": "Game engine",
-            "2d_dcc": "2D DCC",
-            "design_tool": "Design collaboration"
-        },
-        "descriptions": {
-            "figma": "Figma design files · plugin dev · REST API automation",
-            "blender": "Blender headless batch and rendering scripts",
-            "photoshop": "Photoshop JSX / UXP batch scripts",
-            "unity": "Unity Editor batch mode and executeMethod workflow",
-            "unreal": "Unreal Editor headless command line and Python scripts"
-        }
-    },
-    "creativeAgent": {
-        "loading": "Loading environment…",
-        "unknownApp": "Unknown app",
-        "emptyTitle": "{app} Automation",
-        "emptySubtitle": "Describe what you want to accomplish in {app}, and the Agent will plan scripts or desktop actions.",
-        "quickPrompts": "Quick examples",
-        "appInfo": "App info",
-        "appName": "App",
-        "category": "Category",
-        "status": "Status",
-        "openDocs": "Open docs",
-        "downloadApp": "Download app",
-        "openDesktopOperator": "Desktop Operator",
-        "thinking": "Agent is thinking…",
-        "send": "Send",
-        "newChat": "New chat",
-        "composerHint": "Enter to send, Shift + Enter for new line",
-        "noResponseError": "No response from Agent. Check backend service or LLM API key configuration.",
-        "sendError": "Failed to send. Please try again.",
-        "launchSuccess": "{name} launch request submitted",
-        "approvalPrompt": "Needs your confirmation",
-        "approve": "Approve",
-        "deny": "Deny",
-        "approved": "Approved and continuing",
-        "denied": "Denied",
-        "approvalError": "Approval action failed",
-        "taskRunning": "Background task {taskId} is running…",
-        "taskCompleted": "Background task {taskId} completed. {message}",
-        "taskFailed": "Background task {taskId} failed: {message}",
-        "plugin": "Plugin",
-        "pluginConnected": "Connected",
-        "pluginNotConnected": "Not connected",
-        "pluginConnecting": "Checking…",
-        "pluginInstallHint": "Open a file in Figma → Right-click → Plugins → Development → Import plugin from manifest → choose web/figma-plugin/build/manifest.json",
-        "pluginBridgeUrl": "Bridge URL"
     },
     "login": {
         "brandSubtitle": "End-to-end AI content creation & distribution",
@@ -626,14 +520,12 @@
     },
     "labs": {
         "title": "Labs & Tools",
-        "subtitle": "Specialist agent workspaces · quick recipes + free chat · open a card to start",
+        "subtitle": "Experimental tools · open a card to start",
         "filterAll": "All",
         "toolCount": "{count} tools",
         "quickLinks": "Quick links",
         "groups": {
-            "assistants": "Specialist agents",
-            "automation": "Automation & desktop",
-            "dev": "Dev & code",
+            "automation": "Automation",
             "experimental": "Experimental platforms"
         },
         "tools": {
@@ -641,118 +533,17 @@
                 "name": "AI customer service",
                 "desc": "MOD install · recommendations · FAQ"
             },
-            "productManager": {
-                "name": "Product Manager Agent",
-                "desc": "Quick recipes + free chat · market, competitors, ideas, iteration"
-            },
-            "legalAdvisor": {
-                "name": "Legal Advisor Agent",
-                "desc": "Quick recipes + free chat · cases, compliance, regulations, contracts"
-            },
-            "adCampaign": {
-                "name": "Ad Campaign Agent",
-                "desc": "Quick recipes + free chat · strategy, creative, audience, budget"
-            },
-            "businessPartnership": {
-                "name": "Business Partnership Agent",
-                "desc": "Quick recipes + free chat · outreach, proposals, clauses, pipeline"
-            },
-            "procurementAssistant": {
-                "name": "Procurement Assistant",
-                "desc": "Quick recipes + free chat · vendors, RFQ, quotes, contracts, savings"
-            },
-            "gameArt": {
-                "name": "Game Art Agent",
-                "desc": "Quick recipes + free chat · style, characters, scenes, UI art"
-            },
-            "gameDesign": {
-                "name": "Game Design Agent",
-                "desc": "Quick recipes + free chat · concept, systems, levels, narrative, balance"
-            },
             "computerUse": {
                 "name": "Computer Use",
                 "desc": "Browser automation · forms · workflows"
             },
-            "systemAssistant": {
-                "name": "System Assistant",
-                "desc": "Install apps · fix network · organize files"
-            },
-            "desktopOperator": {
-                "name": "Desktop Operator",
-                "desc": "DCC batch · launch apps · GUI automation"
-            },
-            "programmer": {
-                "name": "Programmer Agent",
-                "desc": "Git/SSH · Infra probe & ops · Tests"
-            },
-            "claudeCode": {
-                "name": "Claude Code",
-                "desc": "Analyze, edit, and test code in your workspace"
-            },
-            "openClaw": {
-                "name": "OpenClaw",
-                "desc": "Distributed agent network"
-            },
-            "hermes": {
-                "name": "Hermes Agent",
-                "desc": "Hermes console & workflow experiments"
-            },
             "larkCli": {
                 "name": "Lark CLI",
                 "desc": "Feishu/Lark CLI playground"
-            }
-        }
-    },
-    "assistantPage": {
-        "newChat": "New chat",
-        "freeChatTitle": "Continue chatting",
-        "freeChatHint": "Enter to send · Shift+Enter for newline",
-        "panelQuickAnalysis": "Quick analysis",
-        "footerIntro": "For multi-agent workflows, open",
-        "footerMainChat": "Main chat",
-        "footerMiddle": " and try prompts like",
-        "footerSuffix": " — the router will dispatch to this assistant.",
-        "tools": {
-            "productManager": {
-                "composerDesc": "Describe market, product, or growth questions in plain language. Works alongside quick recipes above.",
-                "composerPlaceholder": "e.g. Analyze the AI notes market and suggest 3 differentiated product ideas…",
-                "footerExamples": "\"Run a competitor scan\" or \"Brainstorm product ideas\""
             },
-            "legalAdvisor": {
-                "composerDesc": "Describe legal, compliance, or contract questions. Output is for reference only — consult a licensed attorney for formal matters.",
-                "composerPlaceholder": "e.g. Are non-compete clauses enforceable for departing employees?",
-                "footerExamples": "\"Research labor law cases\" or \"Run a compliance audit\"",
-                "disclaimer": "Output is for research reference only and is not formal legal advice."
-            },
-            "adCampaign": {
-                "composerDesc": "Describe your product, channels, budget, or campaign goals for strategy and creative guidance.",
-                "composerPlaceholder": "e.g. $50k/month SaaS budget — how to split Douyin vs Xiaohongshu?",
-                "footerExamples": "\"Plan ad strategy\" or \"Write conversion ad copy\""
-            },
-            "businessPartnership": {
-                "composerDesc": "Describe partnership goals, targets, or contract questions for outreach and proposal guidance.",
-                "composerPlaceholder": "e.g. Draft a cold email to K12 channel partners for co-marketing…",
-                "footerExamples": "\"Draft outreach email\" or \"Evaluate a partner fit\""
-            },
-            "procurementAssistant": {
-                "composerDesc": "Describe procurement scenarios, vendors, or cost questions for actionable recommendations.",
-                "composerPlaceholder": "e.g. Compare three cloud vendors and draft RFQ requirements…",
-                "footerExamples": "\"Evaluate vendors\" or \"Draft an RFQ\""
-            },
-            "gameArt": {
-                "composerDesc": "Describe visual direction, characters, or scenes for art planning and reference suggestions.",
-                "composerPlaceholder": "e.g. Anime RPG — art direction for hero and ice castle hub…",
-                "footerExamples": "\"Write a character art brief\" or \"Define UI art guidelines\""
-            },
-            "gameDesign": {
-                "composerDesc": "Describe game ideas, systems, or level scope for design frameworks and iteration advice.",
-                "composerPlaceholder": "e.g. Roguelike deckbuilder — core loop and chapter 1 pacing…",
-                "footerExamples": "\"Write a concept pitch\" or \"Design a progression system\""
-            },
-            "programmer": {
-                "composerDesc": "Describe dev, deployment, or infra questions. The agent uses your local environment context.",
-                "composerPlaceholder": "e.g. Check Git status and give me a pre-deploy checklist…",
-                "footerExamples": "\"Scan Redis\" or \"Check Git SSH config\""
+            "openWiki": {
+                "name": "OpenWiki",
+                "desc": "Generate a LangChain wiki for a local Git directory with the free model"
             }
         }
     },
@@ -766,8 +557,7 @@
             "content": "Content",
             "media": "Media",
             "publish": "Publishing",
-            "ops": "Insights",
-            "creative": "Creative Apps"
+            "ops": "Insights"
         },
         "tools": {
             "script": {
@@ -866,57 +656,9 @@
                 "name": "History",
                 "desc": "Generation log · reuse"
             },
-            "figma": {
-                "name": "Figma",
-                "desc": "Design collaboration · Plugin API · REST automation"
-            },
-            "blender": {
-                "name": "Blender",
-                "desc": "3D modeling · Python batch · headless rendering"
-            },
-            "photoshop": {
-                "name": "Photoshop",
-                "desc": "ExtendScript · UXP plugins · batch editing"
-            },
-            "unity": {
-                "name": "Unity",
-                "desc": "Game engine · Editor scripts · batch mode"
-            },
-            "unreal": {
-                "name": "Unreal Engine",
-                "desc": "Unreal engine · Python scripts · headless cook"
-            },
             "customerService": {
                 "name": "AI customer service",
                 "desc": "MOD install · recommendations · FAQ"
-            },
-            "systemAssistant": {
-                "name": "System Assistant",
-                "desc": "Install apps · fix network · organize files"
-            },
-            "desktopOperator": {
-                "name": "Desktop Operator",
-                "desc": "DCC batch · launch apps · GUI automation"
-            },
-            "programmer": {
-                "name": "Programmer Agent",
-                "desc": "Git/SSH · Infra probe & ops · Tests"
-            },
-            "productManager": {
-                "name": "Product Manager Agent",
-                "desc": "Market insight · ideas · competitor scan · iteration"
-            },
-            "legalAdvisor": {
-                "name": "Legal Advisor Agent",
-                "desc": "Case research · compliance · regulations · contract & finance"
-            },
-            "adCampaign": {
-                "name": "Ad Campaign Agent",
-                "desc": "Strategy · creative copy · audience · budget review"
-            },
-            "businessPartnership": {
-                "name": "Business Partnership Agent",
-                "desc": "Outreach · proposals · contract clauses · BD pipeline"
             },
             "workflows": {
                 "name": "Workflows",
@@ -1014,12 +756,11 @@
         "prefOnlineSmartDesc": "Judge when freshness matters and state limits plainly",
         "prefOnlineOffTitle": "Disable online search",
         "prefOnlineOffDesc": "Rely on model knowledge & tool outputs—avoid implying browsing",
-        "prefSectionUnbound": "Unbound mode",
+        "prefSectionUnbound": "Creative mode (unbound)",
         "prefUnboundOnTitle": "Unbound mode on",
         "prefUnboundOnDesc": "More creative flexibility and fewer needless blocks",
         "prefUnboundOffTitle": "Unbound mode off",
         "prefUnboundOffDesc": "Standard calibrated, safety-aligned replies",
-        "prefSectionUnbound": "Creative mode (unbound)",
         "prefSectionKnowledge": "Knowledge base",
         "prefKnowledgeSmartTitle": "Smart knowledge retrieval",
         "prefKnowledgeSmartDesc": "Search uploaded docs when relevant and cite source snippets in replies",
@@ -1092,5 +833,28 @@
             "inputPlaceholderCode": "Ask about code, or attach files from the workspace panel…",
             "railTablistAria": "Side panel views"
         }
+    },
+    "openwikiPage": {
+        "title": "OpenWiki",
+        "subtitle": "LangChain OpenWiki. Generate a wiki for a separate local Git directory with the current FreeLLM model, leaving the existing notes directory untouched.",
+        "refresh": "Refresh",
+        "loading": "Loading status…",
+        "cli": "CLI",
+        "visualize": "Visualizer",
+        "model": "Model",
+        "cooled": "This model is cooling down",
+        "ready": "This model is not in the cooldown table",
+        "credentialMissing": "FreeLLM client key is not configured",
+        "path": "Git directory",
+        "pathHint": "The directory must be its own Git repository, not this project root. The sample lives at storage/temp/openwiki-sample.",
+        "command": "Command",
+        "generate": "Generate wiki",
+        "generating": "Generating…",
+        "job": "Latest job",
+        "pages": "Pages written",
+        "noPages": "No pages yet",
+        "rateLimited": "Upstream rate limit, stopped",
+        "openVisualizer": "Open visualizer",
+        "loadError": "Could not load status"
     }
 }

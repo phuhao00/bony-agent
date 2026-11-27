@@ -124,16 +124,6 @@ const WORKBENCH_GROUPS: WorkbenchGroup[] = [
       { toolKey: "history" as const, href: "/history", emoji: "🕐" },
     ],
   },
-  {
-    id: "creative" as const,
-    tools: [
-      { toolKey: "figma" as const, href: "/creative-apps?app=figma", emoji: "🎨", logo: "/logos/figma.svg" },
-      { toolKey: "blender" as const, href: "/creative-apps?app=blender", emoji: "🧊", logo: "/logos/blender.svg" },
-      { toolKey: "photoshop" as const, href: "/creative-apps?app=photoshop", emoji: "🖌️", logo: "/logos/photoshop.svg" },
-      { toolKey: "unity" as const, href: "/creative-apps?app=unity", emoji: "🎮", logo: "/logos/unity.svg" },
-      { toolKey: "unreal" as const, href: "/creative-apps?app=unreal", emoji: "🛸", logo: "/logos/unreal.svg" },
-    ],
-  },
 ];
 
 type GroupId = (typeof WORKBENCH_GROUPS)[number]["id"];

@@ -18,13 +18,6 @@ import {
   type SetStateAction,
 } from "react";
 
-export type ClaudePermissionPending = {
-  permission_id: string;
-  tool_name?: string;
-  title?: string;
-  description?: string;
-} | null;
-
 type ChatSessionContextValue = {
   messages: ChatMessage[];
   setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
@@ -38,11 +31,6 @@ type ChatSessionContextValue = {
   setIsLoading: Dispatch<SetStateAction<boolean>>;
   abortRef: MutableRefObject<AbortController | null>;
   stopGeneration: () => void;
-  claudePermission: ClaudePermissionPending;
-  setClaudePermission: Dispatch<SetStateAction<ClaudePermissionPending>>;
-  claudePermissionBusy: boolean;
-  setClaudePermissionBusy: Dispatch<SetStateAction<boolean>>;
-  respondClaudePermission: (allow: boolean) => Promise<void>;
 };
 
 const ChatSessionContext = createContext<ChatSessionContextValue | null>(null);
@@ -53,16 +41,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [claudePermission, setClaudePermission] =
-    useState<ClaudePermissionPending>(null);
-  const [claudePermissionBusy, setClaudePermissionBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const claudePermissionRef = useRef<ClaudePermissionPending>(null);
-
-  useEffect(() => {
-    claudePermissionRef.current = claudePermission;
-  }, [claudePermission]);
 
   useEffect(() => {
     const saved = readMainChatSession();
@@ -98,32 +78,10 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     setIsLoading(false);
   }, []);
 
-  const respondClaudePermission = useCallback(async (allow: boolean) => {
-    const pending = claudePermissionRef.current;
-    if (!pending?.permission_id) return;
-    setClaudePermissionBusy(true);
-    try {
-      await fetch("/api/claude-code/permission", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          permission_id: pending.permission_id,
-          allow,
-          message: allow ? "" : "用户拒绝",
-        }),
-      });
-      setClaudePermission(null);
-    } finally {
-      setClaudePermissionBusy(false);
-    }
-  }, []);
-
   const clearSession = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     setIsLoading(false);
-    setClaudePermission(null);
-    setClaudePermissionBusy(false);
     setMessages([]);
     setInput("");
     clearMainChatSession();
@@ -144,11 +102,6 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         setIsLoading,
         abortRef,
         stopGeneration,
-        claudePermission,
-        setClaudePermission,
-        claudePermissionBusy,
-        setClaudePermissionBusy,
-        respondClaudePermission,
       }}
     >
       {children}

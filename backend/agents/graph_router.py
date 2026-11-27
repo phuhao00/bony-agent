@@ -1,4 +1,4 @@
-"""Graph Router — select Orchestrator / Planning / Lobster / Chat graph."""
+"""Graph Router — select Orchestrator / Planning / Chat graph."""
 
 from __future__ import annotations
 
@@ -9,14 +9,7 @@ from agents.chat_request import ChatRequest
 from agents.publish_routing import is_video_generation_publish_request
 from core.assistant_intent_resolver import resolve_assistant_intent
 
-GraphId = Literal["orchestrator", "planning", "lobster", "chat", "claude_code"]
-
-_CLAUDE_CODE_KEYWORDS = [
-    "实现", "修改代码", "修 bug", "修复 bug", "写测试", "加测试", "重构",
-    "implement", "fix bug", "write test", "refactor", "coding",
-    "分析下代码", "分析代码", "帮我分析下代码", "帮我分析代码",
-    "改代码", "写代码", "代码实现",
-]
+GraphId = Literal["orchestrator", "planning", "chat"]
 
 _PLANNING_KEYWORDS = [
     "分步", "规划", "完整流程", "多步", "plan and execute", "planning",
@@ -45,11 +38,6 @@ def _looks_like_image_generation(text: str) -> bool:
     return has_generation and not has_edit
 
 
-_LOBSTER_KEYWORDS = [
-    "龙虾", "lobster", "openclaw", "open claw", "爆款流水线", "趋势采集并发布",
-]
-
-
 @dataclass
 class GraphRouteResult:
     graph_id: GraphId
@@ -63,7 +51,7 @@ def select_graph(req: ChatRequest) -> GraphRouteResult:
     user_text = req.resolved_input()
     hint = (req.graph_hint or "auto").strip().lower()
 
-    if hint in {"orchestrator", "planning", "lobster", "chat", "claude_code"}:
+    if hint in {"orchestrator", "planning", "chat"}:
         return GraphRouteResult(graph_id=hint, reason="graph_hint")
 
     if req.agent_id:
@@ -80,22 +68,6 @@ def select_graph(req: ChatRequest) -> GraphRouteResult:
             reason="forced_agent_id",
             agent_id=req.agent_id,
         )
-
-    if any(kw in user_text for kw in _LOBSTER_KEYWORDS):
-        return GraphRouteResult(graph_id="lobster", reason="keyword_lobster", confidence=0.95)
-
-    if any(kw in user_text for kw in _CLAUDE_CODE_KEYWORDS):
-        try:
-            from services.claude_code_service import get_health_status
-
-            if get_health_status().get("ready"):
-                return GraphRouteResult(
-                    graph_id="claude_code",
-                    reason="keyword_claude_code",
-                    confidence=0.94,
-                )
-        except Exception:
-            pass
 
     if any(kw in user_text for kw in _PLANNING_KEYWORDS):
         return GraphRouteResult(graph_id="planning", reason="keyword_planning", confidence=0.92)

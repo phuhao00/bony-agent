@@ -103,13 +103,6 @@ export function buildParticipationItems(
       detail: "连接器 / 浏览器自动化（按平台）",
     });
   }
-  if (toolsUsed.has("runLobsterPipeline")) {
-    items.push({
-      kind: "lobster",
-      title: "爆款流水线",
-      detail: "Lobster / OpenClaw 后端流水线",
-    });
-  }
 
   return items;
 }

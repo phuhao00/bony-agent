@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/useTranslation";
 import {
   extractWorkflowIdFromPath,
+  isRetiredAssistantHref,
   readRecents,
   reconcileWorkflowRecentsWithApi,
   SIDEBAR_RECENTS_CHANGED,
@@ -66,28 +67,10 @@ const PATH_TITLE_KEY: Record<string, string> = {
   "/media/short-drama": "nav.pageTitles.mediaShortDrama",
   "/media/music": "nav.pageTitles.mediaMusic",
   "/computer-use": "nav.pageTitles.computerUse",
-  "/system-assistant": "nav.pageTitles.systemAssistant",
-  "/desktop-operator": "nav.pageTitles.desktopOperator",
-  "/programmer": "nav.pageTitles.programmer",
-  "/product-manager": "nav.pageTitles.productManager",
-  "/legal-advisor": "nav.pageTitles.legalAdvisor",
-  "/ad-campaign": "nav.pageTitles.adCampaign",
-  "/business-partnership": "nav.pageTitles.businessPartnership",
-  "/procurement-assistant": "nav.pageTitles.procurementAssistant",
-  "/game-art": "nav.pageTitles.gameArt",
-  "/game-design": "nav.pageTitles.gameDesign",
-  "/claude-code": "nav.pageTitles.claudeCode",
-  "/openclaw": "nav.pageTitles.openclaw",
-  "/hermes-agent": "nav.pageTitles.hermesAgent",
   "/platforms": "nav.pageTitles.platforms",
   "/lark-cli": "nav.pageTitles.larkCli",
-  "/creative-apps": "nav.pageTitles.creativeApps",
-  "/creative-apps/figma/agent": "nav.pageTitles.creativeAppFigma",
-  "/creative-apps/blender/agent": "nav.pageTitles.creativeAppBlender",
-  "/creative-apps/photoshop/agent": "nav.pageTitles.creativeAppPhotoshop",
-  "/creative-apps/unity/agent": "nav.pageTitles.creativeAppUnity",
-  "/creative-apps/unreal/agent": "nav.pageTitles.creativeAppUnreal",
   "/architecture": "nav.pageTitles.architecture",
+  "/openwiki": "nav.pageTitles.openwiki",
   "/workflows": "nav.pageTitles.workflows",
   "/workflows/new": "nav.pageTitles.workflowNew",
   "/meal": "nav.pageTitles.mealReceipt",
@@ -152,7 +135,6 @@ const NAV_GROUPS: NavGroup[] = [
       "/knowledge",
       "/moderation",
       "/history",
-      "/creative-apps",
     ],
   },
   {
@@ -163,20 +145,8 @@ const NAV_GROUPS: NavGroup[] = [
     ownedPaths: [
       "/customer-service",
       "/computer-use",
-      "/system-assistant",
-      "/desktop-operator",
-      "/programmer",
-      "/product-manager",
-      "/legal-advisor",
-      "/ad-campaign",
-      "/business-partnership",
-      "/procurement-assistant",
-      "/game-art",
-      "/game-design",
-      "/claude-code",
-      "/openclaw",
-      "/hermes-agent",
       "/lark-cli",
+      "/openwiki",
       "/meal",
     ],
   },
@@ -249,7 +219,8 @@ export default function Sidebar() {
       if (
         !pathname ||
         pathname.startsWith("/settings") ||
-        pathname === "/login"
+        pathname === "/login" ||
+        isRetiredAssistantHref(pathname)
       ) {
         setRecents(readRecents());
         return;

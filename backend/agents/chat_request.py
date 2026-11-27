@@ -7,7 +7,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-GraphHint = Literal["auto", "orchestrator", "planning", "lobster", "chat", "claude_code"]
+GraphHint = Literal["auto", "orchestrator", "planning", "chat"]
 ChatMode = Literal["multi"]
 
 

@@ -1,6 +1,5 @@
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ChatSessionProvider } from "@/contexts/ChatSessionContext";
-import { ClaudeCodeSessionProvider } from "@/contexts/ClaudeCodeSessionContext";
 import { PrefsProvider } from "@/contexts/PrefsContext";
 import type { Metadata } from "next";
 import AppShell from "./components/AppShell";
@@ -26,9 +25,7 @@ export default function RootLayout({
         <AuthProvider>
           <PrefsProvider>
             <ChatSessionProvider>
-              <ClaudeCodeSessionProvider>
-                <AppShell>{children}</AppShell>
-              </ClaudeCodeSessionProvider>
+              <AppShell>{children}</AppShell>
             </ChatSessionProvider>
           </PrefsProvider>
         </AuthProvider>

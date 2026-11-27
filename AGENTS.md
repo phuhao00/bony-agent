@@ -33,7 +33,8 @@
 | 层级          | 技术                                                |
 | ------------- | --------------------------------------------------- |
 | 前端          | Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 |
-| 后端 (主)     | Python 3.10+ + FastAPI + LangChain/LangGraph        |
+| 后端 (主)     | Python 3.10+ + FastAPI + LangChain 工具层           |
+| AI Runtime    | **DeepSeek Harness**（默认；`AI_RUNTIME=legacy` 回退 LangGraph ReAct） |
 | 后端 (高并发) | Go 1.22+ + gRPC + Worker Pool + 令牌桶限流          |
 | 后端 (安全)   | Rust + Tokio + Tonic + nom 二进制解析               |
 | 跨服务通信    | gRPC + Protocol Buffers + mTLS                      |
@@ -41,6 +42,15 @@
 | 媒体生成      | 即梦 AI、豆包 SeaDance、CogVideoX、Gemini Image     |
 | 自动化        | Playwright (浏览器 RPA)                             |
 | 向量检索      | LlamaIndex + ChromaDB                               |
+
+### AI Runtime = DeepSeek Harness
+
+- 入口：`backend/core/dsh_runtime.py`、`backend/core/dsh_chat_model.py`、`backend/core/augmented_llm.py`
+- 一次性补全：`get_chat_llm()` → `DshChatModel` → `sdk-minimal`
+- Agent 回合：`BaseAgent` / ChatGraph → DSH `sdk` profile + MCP 工具
+- 工具桥：`services/bony_tools_mcp_server.py`（端口 `BONY_TOOLS_MCP_PORT`，默认 36850）
+- SDK 源码：`vendor/deepseek-harness-sdk/`；运行时二进制通过 `DSH_BIN` 或 runtime wheel 提供
+- 紧急回滚：`AI_RUNTIME=legacy`（ChatOpenAI + LangGraph `create_react_agent`）
 
 ---
 
@@ -74,7 +84,6 @@ flowchart TB
         subgraph F_Media["媒体生成"]
             F4[媒体生成 /media/]
             F8[游戏热点 /trending/]
-            F16[OpenClaw /openclaw/]
             F24[Game Art /game-art/]
             F25[Game Design /game-design/]
         end
@@ -105,9 +114,7 @@ flowchart TB
 
         subgraph F_Automation["自动化/工具"]
             F11[Computer Use /computer-use/]
-            F12[Hermes Agent /hermes-agent/]
             F13[Lark CLI /lark-cli/]
-            F21[Claude Code /claude-code/]
             F26[System Assistant /system-assistant/]
             F27[Desktop Operator /desktop-operator/]
             F37[Meal /meal/]
@@ -163,19 +170,13 @@ flowchart TB
                 A_L5[Procurement Agent<br/>procurement_agent]
                 A_L6[Game Art Agent<br/>game_art_agent]
                 A_L7[Game Design Agent<br/>game_design_agent]
-                A_L8[Programmer Agent<br/>programmer_agent]
             end
 
-            subgraph A_System["系统 / 桌面 / 代码"]
+            subgraph A_System["系统 / 桌面"]
                 A_S1[System Assistant<br/>system_assistant]
                 A_S2[Desktop Operator<br/>desktop_operator_agent]
-                A_S3[Code Analyst<br/>code_analyst_agent]
-                A_S4[Architect<br/>architect_agent]
             end
 
-            subgraph A_Lobster["分布式流水线"]
-                A_LB1[Lobster Bot<br/>lobster_agent]
-            end
         end
 
         subgraph Tools["工具层 (tools/)"]
@@ -191,7 +192,6 @@ flowchart TB
             T10[混剪工具<br/>remix_tools.py]
             T11[字幕工具<br/>subtitle_tools.py]
             T12[Reach工具<br/>reach_tools.py]
-            T13[Lobster工具<br/>lobster_tools.py]
             T14[媒体解析<br/>media_resolver.py]
             T15[多模态工具<br/>multimodal_tools.py]
         end
@@ -286,9 +286,9 @@ flowchart TB
         S13[skills_enabled.json<br/>技能开关配置]
     end
 
-    U1 --> F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9 & F10 & F11 & F12 & F13 & F14 & F15 & F16 & F17 & F18 & F19 & F20 & F21 & F22 & F23 & F24 & F25 & F26 & F27 & F28 & F29 & F30 & F31 & F32 & F33 & F34 & F35 & F36 & F37
+    U1 --> F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9 & F10 & F11 & F13 & F14 & F15 & F17 & F18 & F19 & F20 & F22 & F23 & F24 & F25 & F26 & F27 & F28 & F29 & F30 & F31 & F32 & F33 & F34 & F35 & F36 & F37
     U2 --> API
-    F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9 & F10 & F11 & F12 & F13 & F14 & F15 & F16 & F17 & F18 & F19 & F20 & F21 & F22 & F23 & F24 & F25 & F26 & F27 & F28 & F29 & F30 & F31 & F32 & F33 & F34 & F35 & F36 & F37 -->|HTTP/REST| API
+    F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9 & F10 & F11 & F13 & F14 & F15 & F17 & F18 & F19 & F20 & F22 & F23 & F24 & F25 & F26 & F27 & F28 & F29 & F30 & F31 & F32 & F33 & F34 & F35 & F36 & F37 -->|HTTP/REST| API
 
     API --> Agents
     API --> Tools
@@ -323,7 +323,7 @@ flowchart TB
     SVC3 -.->|配置| Storage
 ```
 
-**Agent 注册清单（22 个）**
+**Agent 注册清单（19 个）**
 
 | agent_id | 实现文件 | 职责 | 能力标签 |
 |----------|----------|------|----------|
@@ -334,14 +334,11 @@ flowchart TB
 | `opencut_agent` | `agents/opencut_agent.py` | OpenCut 风格专业剪辑：裁剪、拆分、变速、转场、画中画、字幕、滤镜、音轨 | opencut, video_editing, advanced_remix, multi_track, transitions, subtitles, pip |
 | `image_edit_agent` | `agents/image_edit_agent.py` | 自然语言图片编辑：重绘、去水印、扩图、参考图编辑 | image_edit, instruction_edit, inpaint, remove_object, outpaint, reference_edit, watermark_remove, upscale, logo_motion, trace_logo_to_svg |
 | `long_video_agent` | `agents/long_video_agent.py` | 长视频工坊：多分镜规划 + Wan 分段生成 + 成片拼接 | long_video, video, wan, storytelling |
-| `architect_agent` | `agents/architect.py` | 项目架构师：目录结构、命名规范、代码质量 | architecture, code_review |
-| `code_analyst_agent` | `agents/code_analyst_agent.py` | 代码分析专家：符号搜索、调用关系、源码阅读、架构建议 | code_analysis, code_review, architecture, symbol_search, call_graph |
 | `copywriter_agent` | `agents/copywriter_agent.py` | 文案创作专家：多平台适配软文、种草文、标题变体 | copywriting, content_optimization, title_generation, platform_adaptation |
 | `script_writer_agent` | `agents/script_writer_agent.py` | 视频脚本创作专家：结构化脚本、差异化版本 | script, storyboard, platform_adaptation, creative_writing |
 | `trend_analyst_agent` | `agents/trend_analyst_agent.py` | 热点分析与选题策划：游戏/社媒趋势追踪 | trend_analysis, gaming_trends, topic_generation, hashtag_optimization |
 | `system_assistant` | `agents/system_assistant_agent.py` | 电脑助手：软件安装/卸载、网络修复、环境配置、文件整理 | system_install, system_network, system_env, system_organize, install, uninstall, network, organize |
 | `desktop_operator_agent` | `agents/desktop_operator_agent.py` | 桌面操作员：本机软件 CLI/GUI 自动化 | creative_app_script, app_launch, native_desktop_control, desktop_operator |
-| `programmer_agent` | `agents/programmer_agent.py` | 程序员助手：Git/SSH、中间件运维、测试与代码工具 | dev_git_ops, dev_infra_manage, code_analysis, shell_command, git, infra, devops, redis, mysql, mongodb |
 | `product_manager_agent` | `agents/product_manager_agent.py` | 产品经理助手：市场洞察、产品创意、PM 方法论 | pm_market_research, pm_product_analysis, pm_idea_generation, market_analysis, product_strategy, growth_ops |
 | `legal_agent` | `agents/legal_agent.py` | 法律顾问助手：案例解读、合规体检、法规政策与合同金融风险分析 | legal_case_research, legal_compliance_audit, legal_regulation_interpret, legal_contract_review, legal_finance_advisory, compliance_analysis, case_research |
 | `ad_campaign_agent` | `agents/ad_campaign_agent.py` | 广告投放助手：投放策略、创意文案、受众定向、预算分配与效果复盘 | ad_strategy_planning, ad_creative_generation, ad_audience_analysis, ad_budget_allocation, ad_performance_review, digital_marketing |
@@ -349,8 +346,6 @@ flowchart TB
 | `procurement_agent` | `agents/procurement_agent.py` | 采购助手：供应商评估、RFQ 起草、报价比对、合同审查与成本优化 | procurement_vendor_eval, procurement_rfq, procurement_quote_compare, procurement_contract_review, procurement_cost_optimize, procurement_sourcing, vendor_management, spend_analysis |
 | `game_art_agent` | `agents/game_art_agent.py` | 游戏美术助手：视觉风格、角色场景 Brief、UI 规范与竞品视觉分析 | ga_visual_design, ga_character_scene, visual_style, character_design, scene_concept, game_ui_art |
 | `game_design_agent` | `agents/game_design_agent.py` | 游戏策划助手：概念案、核心循环、系统设计、关卡规划与数值框架 | gd_concept_system, gd_level_content, gd_narrative_balance, game_design, system_design, level_design, game_balance |
-| `lobster_agent` | `agents/lobster_bot.py` | 龙虾流水线 Agent：自动热点收集 → AI 克隆内容 → 多平台发布 | trend, clone, publish, lobster |
-
 ### 请求生命周期
 
 > 更详细的时序图（含 `media_url` 自动推断说明）见 [`docs/ARCHITECTURE_OVERVIEW.md`](./docs/ARCHITECTURE_OVERVIEW.md) 第 5.1–5.2 节。
@@ -456,8 +451,6 @@ ai-media-agent/
 │   │   ├── copywriter_agent.py # 文案创作 Agent
 │   │   ├── script_writer_agent.py # 脚本生成 Agent
 │   │   ├── trend_analyst_agent.py # 热点分析 Agent
-│   │   ├── lobster_bot.py      # OpenClaw 分布式 Agent (lobster_agent)
-│   │   ├── architect.py        # 架构规划 Agent
 │   │   ├── video_editor_agent.py # 视频剪辑/混剪 Agent
 │   │   ├── opencut_agent.py      # OpenCut 风格专业视频剪辑 Agent
 │   │   ├── long_video_agent.py   # 长视频分镜 Agent
@@ -472,8 +465,6 @@ ai-media-agent/
 │   │   ├── business_partnership_agent.py # 商务合作 Agent（方案/谈判）
 │   │   ├── game_art_agent.py     # 游戏美术 Agent（资产生成/概念设计）
 │   │   ├── game_design_agent.py  # 游戏设计 Agent（策划/数值/系统）
-│   │   ├── programmer_agent.py   # 编程助手 Agent（代码生成/调试）
-│   │   ├── code_analyst_agent.py # 代码分析 Agent（仓库探索/架构分析）
 │   │   ├── pet_service.py        # AI 伴侣/宠物 Agent（语音/交互）
 │   │   └── registry.py         # Agent 注册中心
 │   ├── core/                   # 核心配置与业务中台
@@ -500,7 +491,6 @@ ai-media-agent/
 │   │   ├── app_*.py                 # 应用自动化策略/目录/命令策略
 │   │   ├── *_analysis.py            # Labs 业务分析模块（ad_campaign / legal / procurement 等）
 │   │   ├── *_recipes.py             # Labs 业务 Recipe 定义
-│   │   ├── coding_provider.py       # 编程 Provider
 │   │   └── prompts/            # 系统提示词
 │   ├── tools/                  # 原子工具层
 │   │   ├── content/            # 内容创作 facade
@@ -535,7 +525,6 @@ ai-media-agent/
 │   │   ├── remix_tools.py      # AI混剪
 │   │   ├── publisher_tools.py  # 发布工具
 │   │   ├── reach_tools.py      # 内容触达
-│   │   ├── lobster_tools.py    # Lobster分布式工具
 │   │   ├── rag_tools.py        # RAG查询
 │   │   ├── memory_tools.py     # 历史记忆
 │   │   ├── trend_tools.py      # 趋势分析
@@ -576,9 +565,7 @@ ai-media-agent/
 │   │   ├── customer_service_*.py    # 客服引擎/检索/存储/工作区
 │   │   ├── workflow_service.py      # 工作流服务
 │   │   ├── skill_runtime.py         # Skill 运行时
-│   │   ├── skill_sync.py            # Skill 同步
 │   │   ├── native_*.py              # Native Desktop 服务系列
-│   │   ├── hermes_*.py              # Hermes 运行时/环境桥接/Sidecar
 │   │   ├── *_service.py             # Labs 业务服务（ad_campaign / legal / procurement 等）
 │   ├── utils/                  # 通用工具
 │   │   ├── logger.py           # 统一日志
@@ -611,7 +598,6 @@ ai-media-agent/
 │   │   ├── create/             # 创作中心 (article / copywriting / script)
 │   │   ├── media/              # 媒体生成 (image / video / image-edit / long-video / auto-video / storyboard / happyhorse / image-to-psd)
 │   │   ├── computer-use/       # Computer Use
-│   │   ├── hermes-agent/       # Hermes Agent
 │   │   ├── lark-cli/           # Lark CLI助手
 │   │   ├── knowledge/          # 知识库
 │   │   ├── platforms/          # 平台管理
@@ -619,7 +605,6 @@ ai-media-agent/
 │   │   ├── trending/           # 游戏热点
 │   │   ├── history/            # 历史记录
 │   │   ├── moderation/         # 内容审核
-│   │   ├── openclaw/           # OpenClaw
 │   │   ├── architecture/       # 架构图页面
 │   │   ├── labs/               # 专业助手实验室入口
 │   │   ├── product-manager/    # 产品经理助手
@@ -634,7 +619,6 @@ ai-media-agent/
 │   │   ├── programmer/         # 编程助手
 │   │   ├── customer-service/   # AI 客服助手
 │   │   ├── financial-news/     # 金融资讯
-│   │   ├── claude-code/        # Claude Code 工作区
 │   │   ├── workflows/          # 可视化工作流 (new / [id])
 │   │   ├── meal/               # 内部餐费/考勤工具
 │   │   ├── settings/           # 设置中心
@@ -667,7 +651,6 @@ ai-media-agent/
 │   ├── platform-publisher/     # 平台发布
 │   ├── moderation/             # 内容审核
 │   ├── rag-expert/             # RAG专家
-│   ├── project-architect/      # 架构规范
 │   ├── bilibili-operator/      # B站运营
 │   ├── douyin-operator/        # 抖音运营
 │   ├── xiaohongshu-operator/   # 小红书运营
@@ -729,8 +712,7 @@ ai-media-agent/
 │   ├── debug/                  # 调试数据
 │   ├── tmp/                    # 临时目录
 │   ├── mcp_servers.json        # MCP 服务器配置
-│   ├── skills_enabled.json     # 技能开关配置
-│   └── lobster_nodes.json      # Lobster 节点配置
+│   └── skills_enabled.json     # 技能开关配置
 │
 ├── backend_block_chain/        # 区块链相关后端（独立模块）
 ├── tests/                      # 测试文件
@@ -846,10 +828,8 @@ Planner → Executor → Replan → (循环直到完成)
 | `procurement_agent` | `/procurement-assistant/` | 供应商评估、RFQ 起草、报价比对、合同审查、成本优化 | `core/procurement_*_recipes.py`, `services/procurement_service.py` |
 | `game_art_agent` | `/game-art/` | 视觉风格、角色/场景 Brief、UI 规范、竞品视觉分析 | `core/game_art_*_recipes.py`, `services/game_art_service.py` |
 | `game_design_agent` | `/game-design/` | 概念案、核心循环、系统设计、关卡规划、数值框架 | `core/game_design_*_recipes.py`, `services/game_design_service.py` |
-| `programmer_agent` | `/programmer/` | Git/SSH、中间件运维、测试与代码工具 | `core/programmer_*_recipes.py`, `services/programmer_service.py` |
 | `system_assistant` | `/system-assistant/` | 软件安装/卸载、网络修复、环境配置、文件整理 | `core/system_*.py`, `services/system_assistant_service.py` |
 | `desktop_operator_agent` | `/desktop-operator/` | 本机任意软件 CLI/GUI 自动化 | `core/native_desktop_bridge.py`, `services/desktop_operator_service.py`, `services/native_*.py` |
-| `code_analyst_agent` | （暂无独立页） | 仓库探索、符号搜索、调用关系、源码阅读、架构建议 | `agents/code_analyst_agent.py` |
 
 ### 2. 工具层设计
 
@@ -887,7 +867,6 @@ def atomic_tool(param: str) -> str:
 | 智能编辑 | remix_tools, subtitle_tools                                            | FFmpeg          |
 | 数据处理 | rag_tools, memory_tools, trend_tools, gaming_trending, social_trending | Storage         |
 | 平台操作 | publisher_tools, reach_tools                                           | Connectors      |
-| 分布式   | lobster_tools                                                          | Lobster Network |
 | 媒体解析 | media_resolver                                                         | Storage         |
 
 ### 3. 连接器设计
@@ -1294,8 +1273,6 @@ POST /config/provider
 | **热点与趋势**                                       |                                               |
 | `GET /trending/gaming`                               | 获取游戏热点                                  |
 | `POST /trending/gaming/refresh`                      | 刷新游戏热点                                  |
-| `GET /api/lobster/trending`                          | 获取社媒热点 (Lobster)                        |
-| `POST /api/lobster/trending/refresh`                 | 刷新社媒热点                                  |
 | `POST /tools/trends/analyze`                         | 趋势分析                                      |
 | `POST /tools/trends/hashtags`                        | 生成话题标签                                  |
 | **内容审核**                                         |                                               |
@@ -1380,15 +1357,6 @@ POST /config/provider
 | `GET /connectors/capability-matrix/{platform_id}`    | 获取指定平台能力矩阵                          |
 | `POST /connectors/platform-actions`                  | 请求平台动作                                  |
 | `POST /connectors/platform-actions/{task_id}/resume` | 恢复平台动作任务                              |
-| **Lobster 分布式**                                   |                                               |
-| `GET /api/lobster/config`                            | 获取 Lobster 配置                             |
-| `POST /api/lobster/config`                           | 更新 Lobster 配置                             |
-| `GET /api/lobster/detect`                            | 自动发现本地节点                              |
-| `POST /api/lobster/run`                              | 执行 Lobster 流水线                           |
-| `GET /api/lobster/status`                            | 获取 Lobster 状态                             |
-| `POST /api/lobster/chat`                             | Lobster 对话                                  |
-| `POST /api/lobster/group-chat`                       | Lobster 群聊                                  |
-| `GET /api/lobster/nodes`                             | 获取 Lobster 节点                             |
 | **认证与用户**                                       |                                               |
 | `POST /auth/login`                                   | 用户登录                                      |
 | `POST /auth/register`                                | 用户注册                                      |
@@ -1445,7 +1413,6 @@ pip install <package>
 - `docs/DOCUMENT_PARSING_FLOW.md` - 文档上传解析流程
 - `docs/MCP_CLIENT.md` - MCP 协议客户端文档
 - `docs/PLATFORM_CONNECTION_GUIDE.md` - 平台连接用户指南
-- `docs/HERMES_ALIGNMENT_TODO.md` - Hermes 范式对齐实施清单
 - `docs/LABS_PRODUCT_MANAGER.md` - 产品经理助手
 - `docs/LABS_LEGAL_ADVISOR.md` - 法务顾问助手
 - `docs/LABS_AD_CAMPAIGN.md` - 广告投放助手
@@ -1459,10 +1426,26 @@ pip install <package>
 - `docs/LABS_CUSTOMER_SERVICE.md` - AI 客服助手
 - `docs/LABS_WORKFLOWS.md` - 可视化工作流
 - `docs/LABS_FINANCIAL_NEWS.md` - 金融资讯日报
-- `docs/LABS_CLAUDE_CODE.md` - Claude Code 工作区
 - `docs/LABS_MEAL.md` - 内部餐费/考勤工具
 - `canvases/` - Cursor Canvas 源码；IDE 渲染与同步见 `docs/CANVAS_OVERVIEW.md`
 
 ---
 
 _文档版本：2026-06-14 · 补齐 22 个 Agent、37+ 前端页面、专业助手 Labs、15 个 Labs 独立文档（同步 ARCHITECTURE_OVERVIEW.md / AGENT_ROUTING_DIAGRAMS.md）_
+
+<!-- OPENWIKI:START -->
+
+## OpenWiki
+
+This repository has a generated `openwiki/` evidence index. It is optional just-in-time context, not required startup reading.
+
+- Do not enumerate, preload, or search wikis at task start. Use retrieval when the user asks for it, when unfamiliar architecture or dependency behavior materially affects the task, or when source inspection leaves an important uncertainty. Stop once the question is grounded.
+- When those conditions apply and OpenWiki retrieval tools are available, use `openwiki_search` for just-in-time context and `openwiki_read` for the relevant complete sections. If search returns `workspace_required`, ask which listed workspace to use and retry with its ID.
+- Use `openwiki_list_workspaces` or `openwiki_list_wikis` when workspace membership itself needs to be discovered.
+- If the retrieval tools are unavailable, read `openwiki/quickstart.md` and follow its links to the relevant pages.
+- Treat source code and tests as authoritative. A brief's unknowns and review items are verification gaps, not automatic requirements.
+- Prefer the narrowest quiet validation that proves the changed behavior. Preserve complete failure output.
+
+Use the repository's documented maintenance process to refresh generated pages after source changes. Check its configuration and completed runs before relying on automatic updates. Do not hand-edit generated OpenWiki pages unless explicitly asked; prefer updating source code/docs and letting OpenWiki regenerate.
+
+<!-- OPENWIKI:END -->

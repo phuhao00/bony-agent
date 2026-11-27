@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:ae18f0c807e2c38808d5c8a5396a2da9bc57705a2165a713fbce1dd821af2750",
+  "claims": [
+    {
+      "id": "claim_505ebf89602e4b2a9612323413761847",
+      "statement": "Computer Use 的单步审批只覆盖 goto、click、fill、scroll、press 和 screenshot，并且仅当对应能力 requires_approval 为真时才创建审批并把任务标为 waiting_approval。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/capabilities.py#L21-L54",
+          "version": "repo-lines-v1:sha256:ddca377670e5fda2e2852cfc870a6cdc95ace7128c3dde864e3379ebec296cbc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzMGI1MDVkZjliYTliYzM4YWM0Y2NhNGI2Mjc2MDIyNGUxMTU5MWFjZGY3YjlmMjEyNGI5YTNmZDRhNWM3NjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMmM0MTRiNTRjZjg2ZGZiNGY5MGRmZTdkN2JkYmZhNjY2YjdkZGRkMzJmMTI4NmYyMzBhNWI1MzI0MTgxOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3NWRjN2YzNzMxOTMxNDIzM2E1MzU1MTU1ZTY0Nzk3YzEyMzQ4NmQ0MGQ2NzRiZmRlMzI5M2UwNTgwNDM3ZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUxNjg3NTk2MTAyZGQ4NGQ3NTM4ODZiMzYxMzk4OTBkYjI0ZGM4NzZiM2U2Y2IwN2E5ZTRjNTMyNTUwNzU2NjAifQ"
+        },
+        {
+          "resource": "repo://backend/core/execution_approval.py#L8-L57",
+          "version": "repo-lines-v1:sha256:3c89f6992ecf7b4ad04e8f066709272270b73c7e0c9b6514a41db43414a8881a:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcyNDllNTFjMzU3YjNhNjFkODJhZjZjMzhlZTQyOTNmNzViZjgwM2IxNjEyNzA4YWI2NDg2Y2Y0NjA3NzM2NjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4OWU0ZTQ1NmZiYjU3MmFlNTEyOWE4Yzk4ZmE3NGY1NDFjZjAxYWE1NjM2MDNkMDNlN2Q1MWY4MzY3NWNkMWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3ZWVhZjhmNzAwYjQyNDU0NDBjZWUwZGFlMjViZWY2ZDFmZGNmYzY5MWEyMGU3NDUwZWU2ODM2YzliN2RiYzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_65aff663e53447b5926d9bd6b44f5c64",
+      "statement": "run_computer_use_session 要求 http(s) 起始地址、可用的 LLM key 和 Playwright；每轮最多 12 步、全程最多 48 步、轮数夹在 1 到 8。require_approval 默认为 false，只有显式打开才对步骤调用 create_step_approval。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/computer_use_service.py#L37-L38",
+          "version": "repo-lines-v1:sha256:ac0c5cdf2400741280fdb4a16e0a6ae03f92ef9305280505ce682e696cc578d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWU0NDc1YWQ0M2Y0YmE5YzRlMjgxZjk0OTIzNTdmYWQ2ODM2YzFmZjQyMGU4OWZjYWM4YmJmZmU3MGUwODc0OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTczMmZhZTZiNDEzNGE3OTI4YmMzNjlkZGY0YjdjNTUwMjJmYTdlZTg1ZDNiNzE4ZjUwY2RlOTgwYjNhM2I0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjc4YTgxMTMzODk4MmFjMmIwYTQ0YjFiYzQxYzAyODU4N2RhYWY3MThkODE4OWIxZWNlNWEyZjU2NTc5ZjkzMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWI3NzVhOGMzNGZiM2E5OTNlMDczN2Q5YWZkOTViYjA1YWY2YmVmZjJlZjc2MGRjZDNmZDQ1OWUyMGY5ZThkMiJ9"
+        },
+        {
+          "resource": "repo://backend/services/computer_use_service.py#L680-L734",
+          "version": "repo-lines-v1:sha256:dfbe22b0396365189e952373c5afd507c8574ffc2208cd6d81976c5b6e04b240:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiMmRkMWU4NGYxMGVjYTY0ZGUyMTc0MmMzNTUzZDdlZGFkMzg5MWEzMzE1ZjYxOGJlNmM2YzFjOTgwNjJjN2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmNTE4MDgxOTA3OWVkNjM2M2EwNGZkYmZjNjIzY2FjMDVhMzZkYmFlYmMxODk2MDRjYWQ2ZjIyYmM5ZDMxMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiNDY4YWQwYWJkNWRmODYyMGJiOTRiZGZmZTg1ZjQyMTEwZWNkYThhZjc2NGE0ZDVjM2JhMDZiYWE1Zjc3M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkMTc1NzA5NjhiNjdiNmYzN2ZhZjQ5MzIwNGM0M2ZmM2JlYWFhZDgzNGI2MDM1MjM2ZGEzNjU4YzU0Y2ZmZDQifQ"
+        },
+        {
+          "resource": "repo://backend/services/computer_use_service.py#L870-L905",
+          "version": "repo-lines-v1:sha256:6bcd93c5397b138d0157fe184a76e38b22b0f34b4b6da250d4d16e6ea09123e2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0YTA2MWRkZTExZGI3MGU1MzYzY2M1YTgwZGQ1YjY4NWY0OTU3MTdiMTFkZTYwMjU4YjcwZDBhYzQyN2QyYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhZDZjOGVhYTg1M2RmYjcwNzIwNTFhNWY1OTYyOWJiNzZmMDJkMTMzMDQyZjY0MTQzNDNmYTAxOWFiOGU2ZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEzNWQ5MTYxMTNiMDQxNmMzZDA4NDI2OWY1YzExNDI1MTg4MWVmNmNjOGMwMDJiN2M4MjE0YTMxOGFiYjY2NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1ODIyMDMxMGQ5M2ZiMjk5NzhlMTU1NTIzMTM1YzJiMTIxMmVjZGFjZWMyODM2N2VlYTg0N2FjZWUzZTYyZDEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_28f9b7e163284788af1766fe840e73d4",
+      "statement": "LocalComputerService 把审计写到 storage/computer/local_actions.jsonl。路径必须在允许根内；需要审批且来源不是 creative_apps 或 creative_desktop_agent 时只创建审批，写和删除不能从直接执行分支运行。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/local_computer.py#L137-L247",
+          "version": "repo-lines-v1:sha256:9cb052902c160fbc82bc921753e2ef72e11f5abec8afad6c516b9dd1f5298cd2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTExLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyZjRkNjg1MzJkYmRjNDgyYjI2NTQ3YzZiMzYwM2QzNzhhMjQ4ZDI3MzE0Yjc1MDQ3ZWU4MDU1NTZlM2ZiOGE1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3NzJmOTY5NWM3NDY3Yzc0NzczYzljZTdmYzQyOWM1ZDBkMGU0ODdmM2M1MWQxNWQ2NjY4YTNkMjQwNzJiYjk1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwMDk0MGYyYzZjYzBjZTA0NjY5NjEyNTNhZTAwYTkyNTg3OWE1N2ViNjdhYWQzZjcxODM2NDU4YzIxODEyZTYxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1ZDMxYmMyYjU2ZjQ3MzllMDBlMDMwODM5MzZiYTQwYmEwN2M0M2Q0NDZkNjNlZDRkZmNiNWYyMzVjOThlMTZmIn0"
+        },
+        {
+          "resource": "repo://backend/core/local_computer.py#L19-L50",
+          "version": "repo-lines-v1:sha256:6802d9994077ca767ee5c8b0bacc28156227f212457de1158b6e382706f4b058:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzMGRlYzM0NTg2ZTg4ZWM5Njc3ZThkNWI5OWE1MjExYzU3ZWMxOTNlOTU5MGIxMGE3YjgwMzcxNzNlYmEwZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVjMmJkNmNmYjI0YTRlMDVjY2E3ZTBkZmViNjRjOTE5MjBiMGFiMmIwZWUzM2ZjYzllMmJmNDBmMjg3ZTgxMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YzFjYThmNzlmZDI5ZDY1MTMxNjFmNzk3MDliNWJiMzU3YjY3OGVlMDgzOTNhNzE2OGJkMmUyMjAwNzJjN2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2703f969bb6941059038dcf87edb33b0",
+      "statement": "桌面操作员的 plan_automation 只生成 cli_batch、launch_only、gui_native 或 os_script 计划；submit_cli_execution 以 creative_apps 来源把 shell 交给 LocalComputerService。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/desktop_operator_service.py#L69-L187",
+          "version": "repo-lines-v1:sha256:8ea92362100367a0d22276a024dfb6348df4602c1634aeec91bbdc21c9589dbb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MmE0MDg1NTJhYzVjMWFmZTNjMmQ3ZTUyZTg2ZjA1MzRhNmY0NGY5OTI5ZTg4NGI3MWU1ZTA2YTg0MmE0M2UzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzMGMxZjE4OGYxNDJlZDdhODI0NjgwYjIwNzE3MmM1NTE5YmM2MTRhNDhmZGE3Y2YxNjdlZGI4ZGRmNzk5NTZjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0ZThjODFlZmYzMjhiMmY1ZGEzNDFmMWY0NTU0NTgxYjIxYTIyYTY1Y2M2OTQ4YTE2Njg3YTJkOGY5ZmYyMjJiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMWU0ZGJhNDQ4YjZlYjA3NzVmNmYyYmUzOGRhYTI0N2JlYWVmMTRmMDEzNTc3ZDg0YWQ5ZTIzNDRkMGM5MDAyIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_6b109b27caaa4f22922412d195d0ff68",
+      "statement": "系统助手按 recipe 建任务。诊断和整理预览直接执行；标记 requires_approval 的 recipe 创建审批后停在 waiting_approval，不执行命令。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/system_assistant_service.py#L180-L249",
+          "version": "repo-lines-v1:sha256:3e98b90001e46c49a48a54e75fc324317f9c70df62c641fe3584e998d8a5df6c:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4NGFiYmJiNzZjMmYwOTk5YTQ0NmYwOTJiNGVhNmQzMDQzN2FlZDg3NWU4MDZiNTFjNTZiMmQ2NWU1OGEzOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUzMWJhNDQ4YTA5NmIxOGQzMmZiOWFmZDkyZDMwNjVjYWE5NTJmOTNkYjYwNTkwYjlmZjU2OTEyN2YxMTU3MDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhODJlYmU5ZWQ0MDdjM2E2YmE0YjAwMzQyOTJiYWE1MmMxMWNlNWFlMjg2MTA3NDAyZGU0NzkyZWVlY2FjZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjM2VlMDMzY2ZmNzU5NjU4NGM4NTEzOWExOTRkNjRmYzk0Njc2ODc5MzNhYWZmZDUzMTRjMjRkOGU4MzNhMWUifQ"
+        },
+        {
+          "resource": "repo://backend/services/system_assistant_service.py#L268-L297",
+          "version": "repo-lines-v1:sha256:c3141f10dee69d3b04b95ac5a13cb139f231d15db405e7b7c50043cbaaff3dc4:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5MTY3MzNmNGQxOTE4NGJkMGE5YTc5ZjA5OTZhZTIxZjhkZjBjNGFiMDhhNjA1OGJmZGQ1MTI1NmVhZjdmNmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMjYzY2I4YjYzNTRiNGNjZTZlNGEzZTE2OGU1ODhmZjkzZjhiZTU1NmQ3MDQ3ZDlkYzM0NzcyMWNkODY4N2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwMTcxZDYwYjVmZDU5MDk4ZjBkYzEzYWIyZmU5MjE0MzE2NzllMjZjOGVhMjYyOTkxY2UxZGI0NDVmN2YyMDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1NGIyZjY0Mzg2Yjk0YWEwNmMzZWE5Yjg3ZTcwZWIyZTc4MGYwNDJlNTRjZmUwNGQ2NTMzY2NmMTYyZjhhNDkifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

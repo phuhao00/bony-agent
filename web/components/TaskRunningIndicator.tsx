@@ -1,7 +1,6 @@
 "use client";
 
 import { useChatSession } from "@/contexts/ChatSessionContext";
-import { useClaudeCodeSession } from "@/contexts/ClaudeCodeSessionContext";
 import { getToken } from "@/lib/auth";
 import { Loader2, X } from "lucide-react";
 import Link from "next/link";
@@ -51,19 +50,10 @@ function formatTaskTitle(task: TaskItem): string {
   if (goal) return goal;
   const labels: Record<string, string> = {
     computer_use: "Computer Use",
-    system_assistant: "System Assistant",
-    programmer_agent: "Programmer Agent",
     native_use: "Native Desktop",
     media_pipeline: "Media Pipeline",
     long_video: "Long Video",
     auto_video: "Auto Video",
-    ad_campaign: "Ad Campaign",
-    legal: "Legal Advisor",
-    product_manager: "Product Manager",
-    business_partnership: "Business Partnership",
-    procurement: "Procurement",
-    game_art: "Game Art",
-    game_design: "Game Design",
     last30days: "Last 30 Days",
     platform_action: "Platform Action",
     chat: "Chat",
@@ -93,13 +83,9 @@ export function TaskRunningIndicator() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const { isLoading: chatLoading, stopGeneration: stopChat } = useChatSession();
-  const {
-    state: { running: claudeCodeRunning },
-    cancel: cancelClaudeCode,
-  } = useClaudeCodeSession();
 
   const backendCount = tasks.length;
-  const extraCount = (chatLoading ? 1 : 0) + (claudeCodeRunning ? 1 : 0);
+  const extraCount = chatLoading ? 1 : 0;
   const totalCount = backendCount + extraCount;
 
   useOutsideClick(containerRef, () => setOpen(false));
@@ -193,33 +179,6 @@ export function TaskRunningIndicator() {
                 >
                   <X className="h-4 w-4" />
                 </button>
-              </div>
-            )}
-
-            {claudeCodeRunning && (
-              <div className="flex items-center gap-3 px-4 py-3">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-green-500" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[color:var(--foreground)]">
-                    Claude Code running
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Link
-                    href="/claude-code"
-                    className="rounded-md px-2 py-1 text-xs font-medium text-[color:var(--accent)] hover:bg-[var(--nav-active-fill)]"
-                  >
-                    Open
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => void cancelClaudeCode()}
-                    className="rounded-md p-1 text-[color:var(--label-secondary)] transition-colors hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)]"
-                    aria-label="Cancel Claude Code"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
             )}
 

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:bbf64bbe32ed154fc25df2e6fa4a7171d586e97b7d1ea97bf17753f92ca18d33",
+  "claims": [
+    {
+      "id": "claim_ad3f7728174b440bac96422d3aef1cac",
+      "statement": "test_dsh_runtime 断言 AI_RUNTIME=dsh 时 get_chat_llm 走 DshChatModel 且构建失败不会静默回退，Agent 与 Planning 执行器不会调用 create_react_agent；legacy 才构造 ChatOpenAI。",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_dsh_runtime.py#L115-L152",
+          "version": "repo-lines-v1:sha256:80d78492797c4efe97ffa2f662524ea1345361ded61e303b49ff6db943adb9dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxM2Q5ZmNkMWM4MTAwNGQ2YjNhYjVlMzVkNmFjNmQxMWUxNzM4MjZlOGMxZTNhOTI4NDY3NzllNDg0YTlmMTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3OTgwOWU4ZDNhMTllZjY3YjdmY2E5ZjEzZTAwODM4Zjc5NjMxMTI3ZGVjYjNiZTQ5NDAzZGVhYjQzNjNhMGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3MzRhOGFlMGVhMzgxY2I4NjgxMzAxYmRmMDhhYzRiMTgxZTMwMmMxODQ4ZWFiMGY1MTEyN2ZkYmRiZTRiODMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyOTAyY2U5ZDdkMDY5MTM5N2FmY2I1YTViNDI4ODU4MjY3NDFhZTM0MTExZjhmOGUxMjNmMGI3ZjhiMDNkNWQifQ"
+        },
+        {
+          "resource": "repo://tests/test_dsh_runtime.py#L48-L65",
+          "version": "repo-lines-v1:sha256:a0038b88bc942304f8f990f65da17b3a803c940b613f0987f43c7ef85572ac43:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2YWVjODljY2QxYWIwMGU5NzZmZGE2ZTNmYjM2NjJkOGZiYjRhZTE3ZGQxODM1N2YxNmRjMGIyOTgxNzRiMjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjMGFiZTYxYWI4ZmE3MzE3NTA1MDhjNGUwOTY2NGI5YjVlYjYxOTNhMmI2NTc2NjhjYzZlZDMzMGJjNmE3YjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkYWUxMTBmMjNjNTllYThiNDNmZjUxMjAxMzQ3YjAwZDQ0NWQyNzg3NmY1OWE0MjIzODQ4OTZjNzRlODUxY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOGMzYjQ1YmU3ZGEzMDU1YmZkZjk3YmZiOGY5NjYxY2E3NTBiMzAzNWU3ZWU5NjA5NjY5YzdkYjVmNTUyNjcifQ"
+        },
+        {
+          "resource": "repo://tests/test_dsh_runtime.py#L68-L112",
+          "version": "repo-lines-v1:sha256:2c591f4a25eb875bf65ad8699f1ec9f66824213264a4c10ba77c9160e64953b5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiNjNjNTVkYTczNGI5MmUzYzk5ZTQ3NWY3MDM2Nzc1YWQ2Nzk3YTU5NWQxYjJlNjQyNjVhOTBmNjM0MDI1ZGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxMmY5YjJlZWNmOTRlNDI5NWMzOWU4Y2JiYTdmMDg2YTgzNDhiMDVhZGM0NDlhZmJlZmU3YmM0ZWNiZmM2YzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4MzI1Nzc0OTcyZWFjNWFlOWZiM2VjZTc5OGEwYjg0ZTNlZTBkOTM2ODNkM2M3YWY3YTRiMTEwYWEzZjA1ZDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDE5NGNjNjUyNjFhM2VhYzBlODY1ODg1Y2ExMDBiZjk3OTk0ODFjOGNlMWNlMDM5OTAyNzIzODEwYjcxNjYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_46911537db344795a72e7ee7dfd54932",
+      "statement": "同一测试文件断言 freellm 补丁复用 llm-pi-ai 并包含 127.0.0.1:3001 与 gpt-oss-120b，sdk-minimal 禁用 persistent-bash，MCP 允许列表会藏起未列入的工具。",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_dsh_runtime.py#L178-L209",
+          "version": "repo-lines-v1:sha256:9accad08621c9b51fd0258b2e1c52df2cf2dd9f4d0cd5f44d773817c8f38ffe9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhYjczOWVjZmZhNWIzZGMwMDU2OGI3ZTI4MDQxM2I5ZmQyYTNhYjg2MWIyMDczZjI2MzZmYjVjMWEzZjlkNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4MWY4YjJlMDU0N2JhODQyYjBhOGNjNDg3ZmE1YTg1MGI1ZGIwYzQwYmUyNzI2MjcyYjZmOWYyZWRjOTY5MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjNjZmNzdmOTE5Yzg0ZDM4NGFmZjYyOWViNDMxMDA5YjJjN2QyMjE5MWNmZGFhZDExOTZlYTcyMjk3OWJkMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM5N2FhY2VmODQxYzM0MjZhYWIzZjc4ZjYwNzg4N2Y5ZDU3Zjg3NmJlNDlhYjhkNTc4MGEzYjMyNDI0MTg2YzEifQ"
+        },
+        {
+          "resource": "repo://tests/test_dsh_runtime.py#L279-L305",
+          "version": "repo-lines-v1:sha256:e2371f45bb2005b873c292d2a3c374f31ed8795d925b5930c06d9eef921d198d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlYWUyZWQwOWIyNjg5NTgwMGRlNTRlYzRjYTk1MzA0MTg4MDU1YmVkNjNmMDc1NmQ5YTAwZDg0MDUyZmQxY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MDlhMTVkNWEwMjViMzcwYzZhMGVlM2QzYTNmYjcwNTI5NGU4ZTdiYjNhZjk0Nzg4NGZmZWY0ODlhM2U2MjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzMjhkYjI0NmUxYjE5MTYwMzA4YzA1MGQ2NTFjZGFkZDYyZmY0ODFjMGRmMzA0YTIxNTdhN2VhOTRiYTEyYzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzNDg0NzllYWY5MTc1MDZjMDFjZGU0OTcxNzU2OWNkNjEzNjVhMzVmNjFiNDg5NjNjOGI2NjU2YjYxNGMzZDkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0ec703c1986b48a182ba67f77bd5bbe4",
+      "statement": "test_graph_router 断言默认与问候进 orchestrator，强制 agent 进 chat，规划关键词进 planning，视频发布打开 publish pipeline，生成新图会覆盖强制的 image_edit_agent。",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_graph_router.py#L15-L83",
+          "version": "repo-lines-v1:sha256:75a2225a0a63b744faf02c4d6cb5d61c166fb613d43e8c222054ec620cbdc58b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0MWIxZjFjMzQzNWFiMGY2OTAyY2E3YzhiZTE2MjgwOWMwMDIyNjYxYWQ2YmMzZDJmOTM5N2UyMGMwMTYzYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4ODA5M2M4ZWFjNjFhNWI3NDYwNmZjOTgyZjRmMjQzNTc0MjllYWFjYTlmMjVjNThlMGNmNGFhZTkzYzhiOTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyMWFlNzQ5ZDI5ODg4ZjFmNzgzZjcwZWRiODM5ODkyYTlkOWVlMDY0OWE2OGExOGFiMTAyZGQ1OWZmNGU3YTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4bd60e2627c448958723d3f8d7d22112",
+      "statement": "test_orchestrator_graph 断言多 Agent 图能编译，creative_agent 完成后 supervisor 直接 END。流式测试把 AI_RUNTIME 设为 legacy 并替换 ReAct 构造，只检查事件类型。",
+      "evidence": [
+        {
+          "resource": "repo://tests/test_orchestrator_graph.py#L23-L92",
+          "version": "repo-lines-v1:sha256:82dbc919d73b8d8048d5b2cf7253de720760710cab49972acd915332f97728e1:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkOTMzZjMwOTE1MTY1ZDhiNDBiMDliZGMzNGU2ZGVkNDJiMTU0ZTk4ZGY1ZjUzNzI1YThhMDlhMGViMmVlZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiYjA3ZDMwNjQ1Mzc2MDA2ZDBhMzZkOTYwYTY1MmU0OGVjMjIzZDIzNWVhYmMxYjJkMGJjYjc5ZGQwOTY2MzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgxNTU0ZmE1NjAxNDRiNGQ5ZDI3ZTgxZDNhZGE3MzUxZmRjNmM2YWU0ZjVlYzI1ZWE4N2QzMjk1NDhkZGM3M2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

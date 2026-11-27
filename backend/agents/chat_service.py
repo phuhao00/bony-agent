@@ -6,15 +6,12 @@ import asyncio
 import os
 from typing import Any, AsyncIterator, List
 
-from langchain_core.messages import HumanMessage
-
 from agents.chat_request import ChatMessage, ChatRequest
 from agents.workspace_context import augment_input_with_workspace, resolve_workspace_root
 from utils.workspace_root import workspace_root_scope
 from agents.graph_router import select_graph
 from agents.orchestrator import invoke_multi_agent, stream_multi_agent
 from agents.planning_bot import get_planning_graph
-from agents.lobster_bot import build_lobster_graph
 from agents.chat_graph import invoke_chat_graph, stream_chat_graph
 from agents.sse_adapter import graph_selected_event, metadata_event
 from core.llm_provider import get_current_model, get_provider_id
@@ -114,46 +111,6 @@ async def stream_planning_graph(
                 }
 
 
-async def stream_lobster_graph(user_input: str, thread_id: str) -> AsyncIterator[dict[str, Any]]:
-    from agents.checkpoint import graph_run_config
-    from agents.lobster_bot import build_lobster_graph
-
-    graph = build_lobster_graph()
-    config = graph_run_config(thread_id)
-    initial = {
-        "messages": [HumanMessage(content=user_input)],
-        "trend_platforms": ["bilibili", "douyin", "xiaohongshu"],
-        "publish_platforms": [],
-        "limit": 8,
-        "trending_data": {},
-        "top_topics": [],
-        "generated_content": "",
-        "generated_title": "",
-        "generated_media_path": "",
-        "target_node": "auto",
-        "publish_results": [],
-        "final_report": "",
-    }
-    yield {"type": "start", "graph_id": "lobster", "input": user_input}
-    async for chunk in graph.astream(initial, config=config, stream_mode="updates"):
-        for node_name, update in chunk.items():
-            if not isinstance(update, dict):
-                continue
-            yield {
-                "type": "agent_result",
-                "agent_id": node_name,
-                "content": str(update.get("final_report") or update.get("analysis") or node_name),
-                "completed_agents": [node_name],
-            }
-            if update.get("final_report"):
-                yield {
-                    "type": "final",
-                    "response": str(update["final_report"]),
-                    "completed_agents": ["lobster"],
-                    "graph_id": "lobster",
-                }
-
-
 async def stream_agent_chat(
     req: ChatRequest,
     *,
@@ -217,52 +174,6 @@ async def stream_agent_chat(
             yield event
         return
 
-    if route.graph_id == "lobster":
-        async for event in stream_lobster_graph(agent_input, trace_id):
-            append_trace_event(trace_id, event)
-            yield event
-        return
-
-    if route.graph_id == "claude_code":
-        from services.claude_code_service import stream_claude_code
-
-        ws_root = resolve_workspace_root(ws_ctx)
-        with workspace_root_scope(ws_root):
-            async for event in stream_claude_code(
-                prompt=agent_input,
-                workspace_root=ws_root,
-                session_id=req.thread_id or trace_id,
-            ):
-                append_trace_event(trace_id, event)
-                if event.get("type") == "message":
-                    payload = event.get("payload") or {}
-                    content = (
-                        payload.get("content")
-                        if isinstance(payload, dict)
-                        else str(payload)
-                    )
-                    if content:
-                        yield {
-                            "type": "agent_result",
-                            "agent_id": "claude_code",
-                            "content": str(content)[:8000],
-                            "completed_agents": ["claude_code"],
-                        }
-                elif event.get("type") == "permission_request":
-                    yield event
-                elif event.get("type") == "final":
-                    yield {
-                        "type": "final",
-                        "response": str(event.get("response") or ""),
-                        "completed_agents": ["claude_code"],
-                        "graph_id": "claude_code",
-                    }
-                elif event.get("type") == "error":
-                    yield event
-                else:
-                    yield event
-        return
-
     # orchestrator
     ws_root = resolve_workspace_root(ws_ctx)
     with workspace_root_scope(ws_root):
@@ -273,6 +184,7 @@ async def stream_agent_chat(
             workspace_context=ws_ctx,
             thread_id=trace_id,
             use_publish_pipeline=route.use_publish_pipeline,
+            route_input=user_text,
         ):
             append_trace_event(trace_id, event)
             yield event
@@ -309,29 +221,6 @@ async def invoke_agent_chat(req: ChatRequest, *, api_key: str = "", trace_id: st
             config=graph_run_config(trace_id or "planning-sync"),
         )
         return {"response": result.get("response", ""), "completed_agents": ["planning"], "graph_id": "planning"}
-    if route.graph_id == "lobster":
-        graph = build_lobster_graph()
-        result = await graph.ainvoke(
-            {
-                "messages": [HumanMessage(content=agent_input)],
-                "trend_platforms": ["bilibili", "douyin", "xiaohongshu"],
-                "publish_platforms": [],
-                "limit": 8,
-                "trending_data": {},
-                "top_topics": [],
-                "generated_content": "",
-                "generated_title": "",
-                "generated_media_path": "",
-                "target_node": "auto",
-                "publish_results": [],
-                "final_report": "",
-            }
-        )
-        return {
-            "response": result.get("final_report") or "",
-            "completed_agents": ["lobster"],
-            "graph_id": "lobster",
-        }
 
     ws_root = resolve_workspace_root(ws_ctx)
     with workspace_root_scope(ws_root):
@@ -342,6 +231,7 @@ async def invoke_agent_chat(req: ChatRequest, *, api_key: str = "", trace_id: st
             workspace_context=ws_ctx,
             thread_id=trace_id,
             use_publish_pipeline=route.use_publish_pipeline,
+            route_input=user_text,
         )
 
 

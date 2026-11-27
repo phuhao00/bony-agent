@@ -56,6 +56,7 @@ def test_supervisor_command_fast_finish():
 
 def test_stream_multi_agent_emits_decision(monkeypatch):
     _ensure_registry()
+    monkeypatch.setenv("AI_RUNTIME", "legacy")
     from agents.orchestrator import clear_graph_cache, stream_multi_agent
     from agents.router import RouteResult
 

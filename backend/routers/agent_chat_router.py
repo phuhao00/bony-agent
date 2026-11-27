@@ -39,6 +39,26 @@ def _exception_detail(exc: BaseException) -> str:
     return f"{class_name}: an unexpected error occurred (no additional details available)."
 
 
+def _llm_http_exception(exc: BaseException) -> Optional[HTTPException]:
+    from core.llm_provider import LLMAccessError, explain_provider_failure
+
+    if isinstance(exc, LLMAccessError):
+        return HTTPException(status_code=exc.status_code, detail=exc.safe_message)
+    mapped = explain_provider_failure(exc)
+    if mapped is not None:
+        return HTTPException(status_code=mapped.status_code, detail=mapped.safe_message)
+    return None
+
+
+def _public_error_detail(exc: BaseException) -> str:
+    from core.llm_provider import scrub_secrets
+
+    http_exc = _llm_http_exception(exc)
+    if http_exc is not None:
+        return str(http_exc.detail)
+    return scrub_secrets(_exception_detail(exc))
+
+
 def _record_trace_reflection(trace_id: str) -> None:
     if not trace_id:
         return
@@ -91,9 +111,12 @@ def legacy_multi_to_chat(input_text: str, agent_id: Optional[str] = None, prefer
 
 
 async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
+    from core.llm_provider import ensure_chat_credentials
+
     req = to_chat_request(body)
     trace_id = body.thread_id or create_chat_trace(req)
     try:
+        ensure_chat_credentials()
         result = await invoke_agent_chat(req, api_key=get_api_key() or "", trace_id=trace_id)
         finalize_trace(
             trace_id,
@@ -108,15 +131,29 @@ async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
         result["trace_id"] = trace_id
         return result
     except Exception as exc:
-        detail = _exception_detail(exc)
+        http_exc = _llm_http_exception(exc)
+        detail = str(http_exc.detail) if http_exc is not None else _public_error_detail(exc)
         append_trace_event(trace_id, {"type": "error", "detail": detail})
         finalize_trace(trace_id, status="failed", error=detail)
         _record_trace_reflection(trace_id)
-        logger.error("agent chat invoke failed: %s", exc, exc_info=True)
+        if http_exc is not None:
+            logger.warning("agent chat invoke rejected: %s", detail)
+            raise http_exc from exc
+        logger.error("agent chat invoke failed: %s", detail)
         raise HTTPException(status_code=500, detail=detail) from exc
 
 
 async def api_agent_chat_stream(body: AgentChatRequestBody) -> StreamingResponse:
+    from core.llm_provider import ensure_chat_credentials
+
+    try:
+        ensure_chat_credentials()
+    except Exception as exc:
+        http_exc = _llm_http_exception(exc)
+        if http_exc is not None:
+            raise http_exc from exc
+        raise
+
     req = to_chat_request(body)
     trace_id = body.thread_id or create_chat_trace(req)
     api_key = get_api_key() or ""
@@ -141,10 +178,15 @@ async def api_agent_chat_stream(body: AgentChatRequestBody) -> StreamingResponse
             after_chat_turn(req, final_response, trace_id)
             yield format_sse_event({"type": "done"})
         except Exception as exc:
-            detail = _exception_detail(exc)
+            http_exc = _llm_http_exception(exc)
+            detail = str(http_exc.detail) if http_exc is not None else _public_error_detail(exc)
             append_trace_event(trace_id, {"type": "error", "detail": detail})
             finalize_trace(trace_id, status="failed", error=detail)
             _record_trace_reflection(trace_id)
+            if http_exc is not None:
+                logger.warning("agent chat stream rejected: %s", detail)
+            else:
+                logger.error("agent chat stream failed: %s", detail)
             yield format_sse_event({"type": "error", "detail": detail})
 
     return StreamingResponse(

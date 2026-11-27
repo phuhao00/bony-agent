@@ -19,7 +19,6 @@ export type NodeType =
   | "agent_video_editor"
   | "agent_planning"
   | "agent_long_video"
-  | "agent_architect"
   // 工具
   | "tool_image"
   | "tool_video"
@@ -395,21 +394,6 @@ export const NODE_TYPE_REGISTRY: Record<NodeType, NodeTypeInfo> = {
     ],
     defaultConfig: { target_duration_minutes: 10, style: "纪录片" },
     paletteGroup: "长视频",
-  },
-  agent_architect: {
-    type: "agent_architect",
-    label: "架构规划 Agent",
-    category: "agent",
-    description: "内容管线、技术方案与结构化产出规划",
-    icon: "🏗️",
-    color: "bg-violet-700",
-    inputs: [{ id: "prompt", label: "需求说明", type: "string", required: true }],
-    outputs: [
-      { id: "blueprint", label: "方案蓝图", type: "string", required: false },
-      { id: "risks", label: "风险与依赖", type: "string", required: false },
-    ],
-    defaultConfig: { depth: "standard", audience: "创作者" },
-    paletteGroup: "架构与设计",
   },
   tool_image: {
     type: "tool_image",

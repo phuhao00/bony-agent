@@ -1,16 +1,23 @@
+"""Augmented agent execution — DeepSeek Harness by default.
+
+Replaces LangGraph ``create_react_agent`` as the primary agent loop.
+LangChain tools are exposed to DSH via the bony tools MCP server.
+Emergency fallback: ``AI_RUNTIME=legacy`` restores the previous ReAct path.
+"""
+
 from __future__ import annotations
 
 import asyncio
+import queue
 import time
 from typing import Any, Iterable, List, Optional
 
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
-from langgraph.prebuilt import create_react_agent
 
 from agents.base.message import AgentMessage
-from agents.knowledge_scope import parse_knowledge_scope
 from agents.preferences import preferences_to_augment_flags
-from core.llm_provider import get_api_key, get_chat_llm
+from core.llm_provider import get_api_key
 from tools._envelope import safe_tool
 from tools.memory_tools import save_memory, search_memory
 from tools.rag_tools import search_knowledge_base
@@ -21,9 +28,6 @@ from utils.logger import setup_logger
 logger = setup_logger("augmented_llm")
 
 
-# Agents whose tools may perform long-running media generation (video, image edit,
-# etc.).  The default 75s timeout is too short for these workflows, so we give
-# them up to 10 minutes to finish.
 _LONG_RUNNING_AGENT_IDS = frozenset({
     "media_agent",
     "video_editor_agent",
@@ -73,6 +77,7 @@ def resolve_augmented_tools(
     with_skills: bool = True,
     knowledge_scope: Optional[dict[str, str]] = None,
 ) -> List[Any]:
+    """Resolve LangChain tools for legacy path / MCP registration hints."""
     tools = list(extra_tools or [])
 
     if with_skills:
@@ -131,30 +136,216 @@ def resolve_tools_from_preferences(
     )
 
 
+def _append_tool_allowlist(system_prompt: str, tools: Optional[Iterable[Any]]) -> tuple[str, int]:
+    """Keep each agent's own tool set on the shared MCP bridge."""
+    names: list[str] = []
+    seen = set()
+    for tool in tools or []:
+        name = _tool_name(tool)
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    if not names:
+        return system_prompt, 0
+    listing = ", ".join(names)
+    prompt = (
+        f"{system_prompt.rstrip()}\n\n"
+        "[Allowed tools]\n"
+        f"{listing}\n"
+        "Call only tools from this list. Keep the role and instructions above."
+    )
+    return prompt, len(names)
+
+
+def _messages_to_user_text(messages: list) -> str:
+    parts: list[str] = []
+    for msg in messages:
+        content = getattr(msg, "content", None)
+        if content is None and isinstance(msg, dict):
+            content = msg.get("content")
+        text = str(content or "").strip()
+        if not text:
+            continue
+        role = getattr(msg, "type", None) or getattr(msg, "role", None)
+        if isinstance(msg, dict):
+            role = msg.get("type") or msg.get("role") or role
+        role_s = str(role or "user").lower()
+        if role_s in {"human", "user"}:
+            parts.append(text)
+        elif role_s in {"ai", "assistant"}:
+            parts.append(f"Assistant previously: {text}")
+        elif role_s == "system":
+            parts.append(f"(context) {text}")
+        else:
+            parts.append(text)
+    return "\n\n".join(parts).strip()
+
+
+def _notification_to_sse_events(notification: Any, agent_id: Optional[str] = None) -> list[dict]:
+    """Map DSH session notifications to bony SSE-ish dicts."""
+    events: list[dict] = []
+    try:
+        method = getattr(notification, "method", None) or (
+            notification.get("method") if isinstance(notification, dict) else None
+        )
+        payload = getattr(notification, "payload", None) or (
+            notification.get("payload") if isinstance(notification, dict) else {}
+        )
+        if not isinstance(payload, dict):
+            return events
+        if method == "session.event":
+            event = payload.get("event")
+            if not isinstance(event, dict):
+                return events
+            etype = event.get("type")
+            data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            if etype in {"tool/call", "tool/result"}:
+                events.append(
+                    {
+                        "type": "tool",
+                        "phase": "call" if etype == "tool/call" else "result",
+                        "tool": data.get("name") or data.get("toolName") or "",
+                        "content": str(data.get("result") or data.get("input") or "")[:4000],
+                        "agent_id": agent_id,
+                    }
+                )
+        elif method == "session.status":
+            events.append(
+                {
+                    "type": "status",
+                    "status": payload.get("status"),
+                    "agent_id": agent_id,
+                }
+            )
+    except Exception as exc:
+        logger.debug("[dsh] notification map failed: %s", exc)
+    return events
+
+
+def _use_legacy_react() -> bool:
+    import os
+
+    from core.dsh_runtime import use_dsh
+
+    return (os.getenv("AI_RUNTIME") or "dsh").strip().lower() == "legacy" or not use_dsh()
+
+
 def _build_react_agent(system_prompt: str, tools: List[Any], model: Optional[str], *, streaming: bool):
+    """Legacy LangGraph ReAct path (AI_RUNTIME=legacy only)."""
+    from langgraph.prebuilt import create_react_agent
+
+    from core.llm_provider import get_chat_llm
+
     current_api_key = get_api_key()
     target_model = model if model and model != "glm-4-plus" else None
     tool_names = [_tool_name(t) for t in tools]
     logger.info(
-        "[build_react_agent] model=%s streaming=%s tools=%s",
+        "[build_react_agent:legacy] model=%s streaming=%s tools=%s",
         target_model or "<provider_default>",
         streaming,
         tool_names,
     )
     t0 = time.monotonic()
-    llm = get_chat_llm(
-        temperature=0.7,
-        streaming=streaming,
-        api_key=current_api_key,
-        model=target_model,
-    )
+    # Force legacy ChatOpenAI inside this branch
+    import os
+
+    prev = os.environ.get("AI_RUNTIME")
+    os.environ["AI_RUNTIME"] = "legacy"
+    try:
+        llm = get_chat_llm(
+            temperature=0.7,
+            streaming=streaming,
+            api_key=current_api_key,
+            model=target_model,
+        )
+    finally:
+        if prev is None:
+            os.environ.pop("AI_RUNTIME", None)
+        else:
+            os.environ["AI_RUNTIME"] = prev
     agent = create_react_agent(llm, tools, prompt=system_prompt)
     logger.debug(
-        "[build_react_agent] compiled in %.3fs | prompt_len=%d chars",
+        "[build_react_agent:legacy] compiled in %.3fs | prompt_len=%d chars",
         time.monotonic() - t0,
         len(system_prompt),
     )
     return agent
+
+
+async def _ainvoke_dsh_agent(
+    *,
+    system_prompt: str,
+    input_state: Any,
+    model: Optional[str],
+    agent_id: Optional[str],
+    session_id: Optional[str] = None,
+    event_sink: Optional[queue.Queue] = None,
+    tools: Optional[Iterable[Any]] = None,
+) -> dict:
+    from core.dsh_runtime import arun_agent_turn
+
+    system_prompt, tool_count = _append_tool_allowlist(system_prompt, tools)
+    msgs = input_state.get("messages", []) if isinstance(input_state, dict) else []
+    user_text = _messages_to_user_text(msgs)
+    if not user_text and isinstance(input_state, dict):
+        user_text = str(input_state.get("input") or input_state.get("query") or "").strip()
+    if not user_text:
+        user_text = str(input_state)
+
+    from core.dsh_runtime import StreamTextTracker
+
+    names = [_tool_name(tool) for tool in tools or []]
+    tracker = StreamTextTracker()
+
+    def _on_notification(notification: Any) -> None:
+        if event_sink is None:
+            return
+        try:
+            for piece in tracker.feed(notification):
+                event_sink.put_nowait(
+                    {"type": "token", "content": piece, "agent_id": agent_id}
+                )
+            for ev in _notification_to_sse_events(notification, agent_id=agent_id):
+                if ev.get("type") == "token":
+                    continue
+                event_sink.put_nowait(ev)
+        except Exception:
+            pass
+
+    timeout = _agent_timeout(agent_id)
+    logger.info(
+        "[dsh_agent] ▶ path=deepseek-harness profile=sdk agent_id=%s model=%s prompt_len=%d tools=%d timeout=%.0fs",
+        agent_id,
+        model,
+        len(user_text),
+        tool_count,
+        timeout,
+    )
+    t0 = time.monotonic()
+    result = await asyncio.wait_for(
+        arun_agent_turn(
+            user_text,
+            session_id=session_id or (f"{agent_id or 'agent'}-{int(time.time())}"),
+            system_prompt=system_prompt,
+            on_notification=_on_notification,
+            tool_names=names,
+        ),
+        timeout=timeout,
+    )
+    text = (getattr(result, "final_response", None) or "").strip()
+    logger.info(
+        "[dsh_agent] ✔ agent_id=%s in %.3fs len=%d finish=%s",
+        agent_id,
+        time.monotonic() - t0,
+        len(text),
+        getattr(result, "finish_reason", None),
+    )
+    return {
+        "messages": [AIMessage(content=text)],
+        "dsh_result": result,
+        "final_response": text,
+    }
 
 
 def build_augmented_executor(
@@ -179,11 +370,20 @@ def build_augmented_executor(
 
     async def run_augmented_agent(input_state):
         msgs = input_state.get("messages", []) if isinstance(input_state, dict) else []
-        logger.info("[executor] invoking | msg_count=%d", len(msgs))
+        logger.info("[executor] invoking | msg_count=%d runtime=%s", len(msgs), "legacy" if _use_legacy_react() else "dsh")
         t0 = time.monotonic()
-        agent = _build_react_agent(prompt, tools, model, streaming=True)
-        timeout = _agent_timeout(agent_id)
-        result = await asyncio.wait_for(agent.ainvoke(input_state), timeout=timeout)
+        if _use_legacy_react():
+            agent = _build_react_agent(prompt, tools, model, streaming=True)
+            timeout = _agent_timeout(agent_id)
+            result = await asyncio.wait_for(agent.ainvoke(input_state), timeout=timeout)
+        else:
+            result = await _ainvoke_dsh_agent(
+                system_prompt=prompt,
+                input_state=input_state,
+                model=model,
+                agent_id=agent_id,
+                tools=tools,
+            )
         elapsed = time.monotonic() - t0
         out_msgs = result.get("messages", []) if isinstance(result, dict) else []
         last_content = str(getattr(out_msgs[-1], "content", "")) if out_msgs else ""
@@ -210,6 +410,7 @@ def build_preferences_augmented_node(
     import json
 
     compiled_cache: dict[str, Any] = {}
+    prompt = augment_system_prompt(system_prompt, with_skills=True)
 
     def _cache_key(prefs: dict) -> str:
         return json.dumps(prefs or {}, sort_keys=True, default=str)
@@ -218,16 +419,15 @@ def build_preferences_augmented_node(
         key = _cache_key(prefs)
         if key not in compiled_cache:
             tools = resolve_tools_from_preferences(extra_tools, prefs or None)
-            compiled_cache[key] = _build_react_agent(system_prompt, tools, model, streaming=False)
+            compiled_cache[key] = _build_react_agent(prompt, tools, model, streaming=False)
         return compiled_cache[key]
 
-    # Warm default preferences at graph build time
-    _get_compiled({})
+    if _use_legacy_react():
+        _get_compiled({})
 
     async def _node_fn(state: dict) -> dict:
         messages = state.get("messages", [])
         prefs = state.get("preferences") or {}
-        compiled_agent = _get_compiled(prefs)
         logger.info(
             "[node:%s] ▶ start | msg_count=%d | prefs_keys=%s",
             agent_id,
@@ -236,12 +436,34 @@ def build_preferences_augmented_node(
         )
         t0 = time.monotonic()
         timeout = _agent_timeout(agent_id)
-        result = await asyncio.wait_for(
-            compiled_agent.ainvoke({"messages": messages}),
-            timeout=timeout,
-        )
+        if _use_legacy_react():
+            compiled_agent = _get_compiled(prefs)
+            result = await asyncio.wait_for(
+                compiled_agent.ainvoke({"messages": messages}),
+                timeout=timeout,
+            )
+            response_content = result["messages"][-1].content if result.get("messages") else ""
+        else:
+            # Preferences narrow this agent's MCP allowlist. The bridge filters
+            # tools/list and tools/call to those names.
+            prefs_note = ""
+            if prefs:
+                prefs_note = f"\n\n[User preferences]\n{json.dumps(prefs, ensure_ascii=False)}"
+            tools = resolve_tools_from_preferences(extra_tools, prefs or None)
+            result = await asyncio.wait_for(
+                _ainvoke_dsh_agent(
+                    system_prompt=prompt + prefs_note,
+                    input_state={"messages": messages, "preferences": prefs},
+                    model=model,
+                    agent_id=agent_id,
+                    tools=tools,
+                ),
+                timeout=timeout,
+            )
+            response_content = result.get("final_response") or (
+                result["messages"][-1].content if result.get("messages") else ""
+            )
         elapsed = time.monotonic() - t0
-        response_content = result["messages"][-1].content if result.get("messages") else ""
         logger.info(
             "[node:%s] ✔ done in %.3fs | response_len=%d",
             agent_id,
@@ -276,15 +498,22 @@ def build_augmented_node(
         with_skills=with_skills,
     )
     prompt = augment_system_prompt(system_prompt, with_skills=with_skills)
-    # Pre-compile once so each invocation reuses the same compiled ReAct graph
-    t_compile = time.monotonic()
-    compiled_agent = _build_react_agent(prompt, tools, model, streaming=False)
-    logger.info(
-        "[node:%s] pre-compiled in %.3fs | tools=%s",
-        agent_id,
-        time.monotonic() - t_compile,
-        [_tool_name(t) for t in tools],
-    )
+    compiled_agent = None
+    if _use_legacy_react():
+        t_compile = time.monotonic()
+        compiled_agent = _build_react_agent(prompt, tools, model, streaming=False)
+        logger.info(
+            "[node:%s] pre-compiled legacy react in %.3fs | tools=%s",
+            agent_id,
+            time.monotonic() - t_compile,
+            [_tool_name(t) for t in tools],
+        )
+    else:
+        logger.info(
+            "[node:%s] DSH executor ready | hint_tools=%s",
+            agent_id,
+            [_tool_name(t) for t in tools],
+        )
 
     async def _node_fn(state: dict) -> dict:
         messages = state.get("messages", [])
@@ -296,18 +525,33 @@ def build_augmented_node(
         )
         t0 = time.monotonic()
         timeout = _agent_timeout(agent_id)
-        result = await asyncio.wait_for(
-            compiled_agent.ainvoke({"messages": messages}),
-            timeout=timeout,
-        )
+        if compiled_agent is not None:
+            result = await asyncio.wait_for(
+                compiled_agent.ainvoke({"messages": messages}),
+                timeout=timeout,
+            )
+            response_content = result["messages"][-1].content if result.get("messages") else ""
+        else:
+            result = await asyncio.wait_for(
+                _ainvoke_dsh_agent(
+                    system_prompt=prompt,
+                    input_state={"messages": messages},
+                    model=model,
+                    agent_id=agent_id,
+                    tools=tools,
+                ),
+                timeout=timeout,
+            )
+            response_content = result.get("final_response") or (
+                result["messages"][-1].content if result.get("messages") else ""
+            )
         elapsed = time.monotonic() - t0
-        response_content = result["messages"][-1].content if result.get("messages") else ""
         logger.info(
             "[node:%s] ✔ done in %.3fs | response_len=%d chars | preview=%.80r",
             agent_id,
             elapsed,
-            len(response_content),
-            response_content[:80],
+            len(str(response_content)),
+            str(response_content)[:80],
         )
         msg = AgentMessage(sender=agent_id, content=response_content)
         return {
@@ -316,3 +560,61 @@ def build_augmented_node(
         }
 
     return _node_fn
+
+
+async def stream_dsh_agent_events(
+    *,
+    system_prompt: str,
+    user_text: str,
+    agent_id: Optional[str] = None,
+    model: Optional[str] = None,
+    session_id: Optional[str] = None,
+    tools: Optional[Iterable[Any]] = None,
+):
+    """Async generator of SSE dicts while a DSH agent turn runs."""
+    event_q: queue.Queue = queue.Queue()
+    prompt = augment_system_prompt(system_prompt, with_skills=True)
+
+    async def _runner():
+        try:
+            result = await _ainvoke_dsh_agent(
+                system_prompt=prompt,
+                input_state={"messages": [HumanMessage(content=user_text)]},
+                model=model,
+                agent_id=agent_id,
+                session_id=session_id,
+                event_sink=event_q,
+                tools=tools,
+            )
+            event_q.put(
+                {
+                    "type": "final",
+                    "response": result.get("final_response") or "",
+                    "completed_agents": [agent_id] if agent_id else [],
+                    "agent_id": agent_id,
+                }
+            )
+        except Exception as exc:
+            event_q.put({"type": "error", "error": str(exc), "agent_id": agent_id})
+        finally:
+            event_q.put(None)
+
+    task = asyncio.create_task(_runner())
+    try:
+        while True:
+            try:
+                item = await asyncio.to_thread(event_q.get, True, 0.25)
+            except queue.Empty:
+                if task.done() and event_q.empty():
+                    break
+                continue
+            if item is None:
+                break
+            yield item
+    finally:
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except Exception:
+                pass

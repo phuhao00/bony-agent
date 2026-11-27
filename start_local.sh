@@ -77,13 +77,14 @@ pkill -9 node 2>/dev/null && log "  node 已终止" || true
 pkill -9 python3 2>/dev/null && log "  python3 已终止" || true
 pkill -9 parser-service 2>/dev/null && log "  parser-service 已终止" || true
 pkill -9 directory-service 2>/dev/null && log "  directory-service 已终止" || true
+pkill -9 -f "services.bony_tools_mcp_server" 2>/dev/null && log "  bony_tools_mcp_server 已终止" || true
 pkill -9 -f "services.media_mcp_server" 2>/dev/null && log "  media_mcp_server 已终止" || true
 sleep 1
 
 # Configuration
 sep
 info "环境配置..."
-export ZHIPUAI_API_KEY="d03c728160454c709aef8efd3ecfc8b0.PMeYLi1VtnmgwRTs"
+# LLM 密钥只从 backend/.env 读取。不要在这里 export，否则会盖过 .env。
 export PLAYWRIGHT_BROWSERS_PATH="$PROJECT_DIR/.browsers"
 export BACKEND_URL="http://127.0.0.1:8000"
 export ORIGINAL_PROJECT_DIR="$PROJECT_DIR"
@@ -169,10 +170,6 @@ fi
 log "  PYTHON_EXEC = $PYTHON_EXEC"
 log "  Python 版本 = $("$PYTHON_EXEC" --version 2>&1)"
 
-# shellcheck source=scripts/start_claude_code_prepare.sh
-source "$PROJECT_DIR/scripts/start_claude_code_prepare.sh"
-start_claude_code_install_sdk || true
-
 if ! port_free 8000; then
     warn "  端口 8000 仍被占用，尝试强制释放..."
     lsof -ti:8000 | xargs kill -9 2>/dev/null; sleep 1
@@ -190,8 +187,6 @@ cd "$PROJECT_DIR"
 log "  等待 Backend /health 就绪（最多 45s）..."
 if wait_for_backend_health "http://127.0.0.1:8000/health" 45; then
     ok "Backend /health 响应正常"
-    start_claude_code_bootstrap_env || true
-    start_claude_code_health_via_api || true
 else
     warn "Backend /health 超时未响应，继续启动其他服务（前端可能短暂 502）"
     tail_log "$LOG_PATH" 15
@@ -388,12 +383,6 @@ sep
 ok "所有服务已启动"
 printf "  %-14s %s\n" "Backend"   "http://localhost:8000  (pid $BACKEND_PID)"
 printf "  %-14s %s\n" "Frontend"  "http://localhost:3000  (pid $FRONTEND_PID)"
-if [ "${CLAUDE_CODE_READY:-}" = "True" ]; then
-    printf "  %-14s %s\n" "Claude Code" "就绪 · ${CLAUDE_CODE_PROVIDER:-通义} · ${CLAUDE_CODE_MODEL:-qwen3-coder-next}"
-    printf "  %-14s %s\n" "Claude Code页" "http://localhost:3000/claude-code"
-else
-    printf "  %-14s %s\n" "Claude Code" "未就绪 — http://localhost:3000/claude-code"
-fi
 [ -n "${OCR_PID:-}"       ] && printf "  %-14s %s\n" "OCR"       "grpc://localhost:50051 (pid $OCR_PID)"
 [ -n "${PARSER_PID:-}"    ] && printf "  %-14s %s\n" "Parser"    "grpc://localhost:50052 (pid $PARSER_PID)"
 [ -n "${DIRECTORY_PID:-}" ] && printf "  %-14s %s\n" "Directory" "grpc://localhost:50053 (pid $DIRECTORY_PID)"

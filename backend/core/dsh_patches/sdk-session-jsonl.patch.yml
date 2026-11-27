@@ -1,0 +1,8 @@
+# sdk and sdk-minimal share $DSH_HOME/sessions. sdk-minimal already writes
+# session.v4.jsonl (compression: none). The sdk bundle omits compression, and
+# the runtime default is zstd, which refuses that root. This overlay replaces
+# the plugin config, so the sessions root has to be repeated.
+- id: session-persistence-jsonl
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none

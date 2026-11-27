@@ -47,6 +47,21 @@ const BLANK_FORM = {
   allowed_tools: "",
 };
 
+/** Skills that belonged to assistants removed from the product. */
+const RETIRED_AGENT_SKILL_IDS = new Set([
+  "ad-campaign-agent",
+  "business-partnership-agent",
+  "code-analyst-agent",
+  "desktop-operator-agent",
+  "game-art-agent",
+  "game-design-agent",
+  "legal-agent",
+  "procurement-agent",
+  "programmer-agent",
+  "project-architect",
+  "system-assistant-agent",
+]);
+
 const SKILL_CATEGORY_I18N: Record<string, string> = {
   General: "settings.skills.categoryGeneral",
   Content: "settings.skills.categoryContent",
@@ -79,7 +94,11 @@ export default function CapabilitiesSkillsTab() {
     try {
       const res = await fetch("/api/skills");
       const data = await res.json();
-      setSkills(data.skills || []);
+      setSkills(
+        (data.skills || []).filter(
+          (skill: Skill) => !RETIRED_AGENT_SKILL_IDS.has(skill.id),
+        ),
+      );
     } catch {
       setSkills([]);
     } finally {

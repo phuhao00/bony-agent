@@ -1,0 +1,6 @@
+# Keep the completion profile on the same uncompressed jsonl root as sdk.
+# Config overlays replace the object, so the sessions root is repeated.
+- id: sessions
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none

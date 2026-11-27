@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:e7373e04e19643d361084e0fc96b45f0211badf48b1e8ac20f1a7aec96beb044",
+  "claims": [
+    {
+      "id": "claim_920187f46c1b48f7aee700d11fe68b8c",
+      "statement": "对话产品入口是 POST /agent/chat/invoke 与 POST /agent/chat/stream；POST /multi-agent/invoke 与 POST /multi-agent/stream 把旧请求转发到同一套 ChatRequest 处理。",
+      "evidence": [
+        {
+          "resource": "repo://backend/main.py#L1801-L1853",
+          "version": "repo-lines-v1:sha256:2650a3e46eca673279f5f98da68868340884db4e29e341664befef3cfcc8bdbf:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwNTBkNmQ3MDgyMDAzYWUyMjgyMjI1NGFmNDM5ZDQxZGUyNDFmNjIyNDA5OGJjMzEwYzc3NmQ5YmEyYmE4ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhODQ1ZWJiODMwYWYwNDJhMjhkMGUzMDdmYTY5MzFjZGUxNmI2MGViNjY5ZDIyYTMzODU3ODdhNjk3OTg5YzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlMDFlODQyZjJkYjQ0ZmIwNGY4MWRkYzQwN2E2ZDI4NTUzZjQ2N2Y3Yjc5YWUxODAyODE2NzY5Mzc2M2ZjMzgifQ"
+        },
+        {
+          "resource": "repo://backend/routers/agent_chat_router.py#L90-L158",
+          "version": "repo-lines-v1:sha256:ced4b074c1682947c51e71c1eacdd85626c160804fc14d5bcdda27d4a7fb6ec4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxZGUyNTRiN2Q3M2ZkNTljNjZjOGVjMjYyNzg5NGRmNzdlNjNmMmE2NTcyNjlmYWY4ZmYwZWYyZDEyYTZjMGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMDFkZTEwMjNmOWI3NjJlYTZmNTQwNmMyMzkxMzg0YzExOGI4OWE4MGJlZWVhM2ZiNjRmNDFjMzg1MDYxOGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmMGM0NmViMjY4YmJhMTRiNzQwOWIxMDk0MzUzNWIwMzllZGFkNjFmYTg2ODUzMGE2OGNkZmNlMTMyMjkzOGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5NGM3MDVjYmE4MjVlNDU1NzI0M2Y3YjIzY2IzMGUxMGMzMjE4OGQ1MGIyMjU0ZDdkMTAwOWE3ZjgyM2U3MWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_32d3a04a0f20480a9ec96c3141169562",
+      "statement": "AgentRegistry 是进程内单例；启动时 _init_multi_agent_registry 按工厂登记 Agent，get 懒加载并缓存实例，未登记 id 会抛出 KeyError。该函数不登记 lobster、Claude Code 或 Hermes Agent。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/registry.py#L53-L110",
+          "version": "repo-lines-v1:sha256:132b35fcf27659d812b17581b86a4a76cfdb248e6653d7e2f5310ab78374ff30:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjY2FlMTk5ODE3YzYwYzhkZjQyN2EwNDI0Y2RhM2NlNzFhMzhhZTY3ZGRjZDhjNjQ2Zjg3MzczZWJjYjkyODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlNDg5NDFlYzhkOWVkMThiYzZiZDU4NDJlNThhMTY5ZjU1ZDhhY2JiZjNmOTY4NjY3OWE0M2E4OTAxYjM3MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBmOGNmNmU2MjBjMDg2ZDAzMTIyYzIxNThkMTY2ODZkMmIzYzBkZGE3YjY1ZDdkMjc4YjVkNWFlOGE2MDMxMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiMGU0MmM0NjczOWI5MTdjYmI3MDFhMGI5ZTJhMTE1MDlmOGI1MWJhNmU2ZDIzZjQwYTI4YzczNTcyZmYwYWUifQ"
+        },
+        {
+          "resource": "repo://backend/main.py#L509-L631",
+          "version": "repo-lines-v1:sha256:67ea659f9f7307aa0c5d07d9e93f836c01e9ea555105dd908d70d1272fc839a4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1ZjZmNTI3MjIzNDA4MzhhYmE1ZjQ2OWZiYWI1ZWZmZDllMGRmOThjOTFmYTlhZWIyNjYxNGVhNjJkZDE3OTlhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3ZWQ0YWNmZTcyYjlkNjdhMzgyNzFlMmU5MjYwZWYyNzgwZmZjM2U3YTYxM2NkNWUwZTA0Yzg0ZjMwODI5N2YyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwMDIzOGEyMzZmOGVhOGQ5NWI0ZjE4ZDc3Y2EyYmNhMjk0ZWYwZGVkN2JjZjI0MGRjODZhNDBlNzZhZTcwZjczIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyOTdmYTRlODQyY2FiZTE4MzcyNTk5ZjhmMDEzOTJmOGY3NTgyMjg2NTFkZGFmNWJmNjhhMGQxYmQ3ZjU4MzBiIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_027e9f32207a4d4f90009be06888b68c",
+      "statement": "select_graph 只选择 orchestrator、planning 或 chat：显式 graph_hint 优先，带 agent_id 时进入 chat，但强制 image_edit_agent 且文本像生成新图时改走 orchestrator；规划关键词进 planning；助手意图命中进 chat；其余默认 orchestrator，并可带视频发布流水线标志。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/graph_router.py#L50-L89",
+          "version": "repo-lines-v1:sha256:f405e2835061cf2025efd7b30da7a6fa145b4c3d0c118ea845077a429b3b5228:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3NjgyMDA4ZDU5YTRlMDdkYTYwNjAxNDk5NGJlZjdmMmU2NWJlZmI1OGM2YjU4OTljMzU1MGU4NGVmYTY4NzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3OGJjYjk5NTg0NzJiMTUwZTAyMjc2YmE4MzQ3MmI0OThiNjczNzIzOTUzZDdiZmIzNWZiYTIxZWEyZWI3OTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bf9c4ca10782410e89def6c1c5dd901a",
+      "statement": "stream_agent_chat 按图分发：chat 走 stream_chat_graph，planning 走 stream_planning_graph，其余走 stream_multi_agent；回合结束后 after_chat_turn 把输入与回复交给记忆协调器。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/chat_service.py#L114-L189",
+          "version": "repo-lines-v1:sha256:14ffaace399b9a54f3608115434bdbef4f37f58e25c610fe7745bedd61338cf6:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwNzMxOTlkMzRhNjY5ODEwNDY3YjY0M2ZhYWJiYzVlZGI3ZWQyNDRlZmEzYWFiMzAwMmE5ZjBjMzEyYjBkNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhZjg0ZGQ1YWY3MGExNDVkZGFiYjIwMDgxYTRjNjhkNjVhNjYwN2U2Y2NmYTZiZjRjNGI4YWQyZTE2ZjEyNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NDliYTg0ZWZjZjcxZWRmZTg5MGVhMzdjNTJmM2ZkZmQwNGYxNmYzNWYyYmYwZWQxZGM4MjIyOTIwYjIwZWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhMmViZjliZGY0NTdlNGIwMmFmYjU2MjE3YjQwMmMwMTI2MzZmMGRkZTY4MDEzZjcwYzY1OGRiYzJhYjI3YzEifQ"
+        },
+        {
+          "resource": "repo://backend/agents/chat_service.py#L249-L250",
+          "version": "repo-lines-v1:sha256:d966ba000a42d009c4763e7f5eb76c30f18b3c2c42789f82e410bb5d73cf3d5a:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWIyNmY2Mjc2MzM3OWIzZTZhNWJmZmY4NWIwNmJiYjgxOWYxYzc0OGIxMmU4NzVjNWY4NDZiZGNlYTQ0YWQwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGY5YTYwYzhmNzVhMWVmMjUyZmQxMjdlYjVhNmQ1Y2RmZDc0ZTk4NjQ0MjQ1M2QyMzE2NWE1NWJkNzBlOTk3MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGNjNGE3ZDFjYzc5NmFiYTNlNDY3MjMzMjdmNTE3ZTlmODExOTgyZDI1MGYwNzAyOTg2ZTRiNTc2NGFkOTU4OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_0c62f26cc1f44551adec868f2670c822",
+      "statement": "Chat 图未指定 Agent 时默认 creative_agent；AI_RUNTIME 不是 legacy 时回合交给 DeepSeek Harness 的 stream_dsh_agent_events，只有 legacy 才编译 LangGraph ReAct。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/chat_graph.py#L1-L31",
+          "version": "repo-lines-v1:sha256:50c18815a4fbefca31f884833e0d48f00f84e6a2ddb65b4c0fbe2665626c5827:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2MzRkODdlNWQzOGExMGIwMzJmZTAxYTJkOWM4ZGUyMWE0NzU5MGRhMDJhMzUzODkzMzE2YWM3YmRhYTlhYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmNWQwYmJiYjdmYzM4YmU3YTY0ZTlmYTI1MWM3YzRlZTNkM2NhYmY0ZjliNzkwMmM5NDhlM2RjY2I0OTczN2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmYWMyNjhiOWI3NzhmMDZjM2E3YjQ2Y2M2ODdkODU5MTNhMTNkOGE0MzRhMDRlMWFlZmFkODhkNzM1MDEzNmIifQ"
+        },
+        {
+          "resource": "repo://backend/agents/chat_graph.py#L104-L133",
+          "version": "repo-lines-v1:sha256:35d2d70e8b1e611a7aadb2eea2208bbf8d7aa450b37e03f1a94859158e2ff1e2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzZWVlYjZiZWNmMDIwZjZkOTg0Njc4OTg4ZGY5OTUxYjM0NzVjNjc1NzU3ZDAwYWNhOGY4YWJkNTk4MTNhMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlNzcwMDY5NGYxZTY3NTlhYjVmOWU1MWYzMDdlYzYxY2FjNmU4OTkzNzM4NTlkYTQwNzM4MjY1YTE4Mzg4MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiZDA3OGM3ZWNkM2QwMzdmMTY4N2E4YjE4YzEzOTAwMjEyYzRlZDQ1YTI5OTY3ZTRiYWQ2MTA4OWMwYzI1NWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjNDRkZTc2NzRhYjFlYTBmY2NiNzQ3MDE1NjJjNTlkYWJhMDQ4MDgwYTFkZjY2MjkyNjcxODY4NDg2MTM0OGUifQ"
+        },
+        {
+          "resource": "repo://backend/core/augmented_llm.py#L226-L231",
+          "version": "repo-lines-v1:sha256:1ba6b599f8d638d8d33050ba973a5e5936e0ac8e7e8db94f1e3c3e8ae91caffa:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGYxZmJhZThlNGE3NmE1MGEzMzc2MWEzN2VmMTI4ZWJlYWUyNTYxZjVlMmE2YmU4MzJhOWRlNzM1ODVjYjAyZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzkzMmFlYmZjMTZkOTI3YmUzNTNlNTU1OGRkYjFiYmJlMzZhYmMyMWVmOGQ3NmIwM2I5NWYzYzI5MmQyYWE1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWMyZTQwOTNlZGZkNzU5NWQ2N2NhNTljOWEyNmI4ZjljZjdkNjkzY2ZhY2E2ZTc2ZTVkYTgyZGJiZDNlZjNiOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjBiN2QwMTU5N2E3ZDg1MjFiMzE3OTQzZWMxNjVjZTUwZGI1ZTU3MjlhMTA2MTZmM2YxMTBmZWEyMGY2NWEwMCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_928a34197cd64c39bf7055df06ab3901",
+      "statement": "Orchestrator 以 supervisor 为入口，每个已注册 Agent 执行后回到 supervisor；注册表为空时构建图抛出 RuntimeError。图按 API key 摘要、供应商、模型和 ai_runtime 缓存。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/orchestrator.py#L371-L448",
+          "version": "repo-lines-v1:sha256:96dbc3756190da0d88d799af83e3c2a7a9d9e8a1287997b2f818097a6f88dcf8:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3MDQ2MjZiNWQ2ZWMwZjRhOTM2ZTM3OThmYTU5ODM0NzU4ZmYyYzBmNjZjODZlMDc0NjU1MDk4N2Q2OGU2NjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwZDRhNTZiNDUyYTgzNDhmMTI0NTliOTgzODdhY2QzMDM3NzhiYzY1OGMxODczZTU0MWRhNWNkZWM4ZDhjNWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjYjI5YmE4NjhlNGFlMDIxOTQxNzhkMWFjYTI5ODM3M2JmYWQ0OWVhZjE4YjVhYmU1M2Q1NDE2N2M3MDU3MzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlNjYzODYyYjMxMDQ3YmRiMjhmNTYxZDk2NDc5YmM4MTNjZDU2ODY5OWRkYjYxYzQ0N2Y1ZmI1ZTMxZjA0NjUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_57341dd4a70f4d2a815bd28846337aa5",
+      "statement": "IntentRouter 先用助手意图和关键词匹配，未命中再用 get_chat_llm 做 15 秒超时的分类；失败或返回未知 id 时回退 creative_agent，若不可用则回退 media_agent。部分单步 Agent 完成后 supervisor 直接结束。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/orchestrator.py#L252-L329",
+          "version": "repo-lines-v1:sha256:77e3451d8e6928e519d17f64bad2078134100267ea73a9bbea96281fcd2af34b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYzY3NzJmOTdiZDU2NGIwNjdjZTkzZWFmMTc1NTIwN2VkMDY4ZWQyYTFmOThiNjk3YjZjYzMzMjJiYTE2M2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxYWJjYjQzZTExZWYxNWRmZTAwMDRmYmY0OTE4OGI3OTQzNjY1MjU2MDIxY2FlYWRkYzI2NTY2YzFlNThjYjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkOTQ3ZDRhMGM4MTZjZjQ1YzgyZTIwMjIyNDI3YTE0YThmODhlMmY1NmQ4ZjI2ZmQyZGRkZjZiM2M2NTc5MjAifQ"
+        },
+        {
+          "resource": "repo://backend/agents/router.py#L418-L557",
+          "version": "repo-lines-v1:sha256:5a736bf979435f0af5e87341599a003728a6fd1f7617baa770bcec1efa7d1c90:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNmI3Y2EyODY3OWJkZmY4OGRkYjAyMzU2ZjJkYTFkZjc2MDVjZDU0ZDhlMDBhNDBlZmZhZDhkYzMxYThlNDBkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3NzJmOTY5NWM3NDY3Yzc0NzczYzljZTdmYzQyOWM1ZDBkMGU0ODdmM2M1MWQxNWQ2NjY4YTNkMjQwNzJiYjk1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1YWYyYzcxMjRlODg5NzlkZDY3NTZjOWFkZjliZDkzOWY5MTIzZmZmMjYwMjg4MzAwYjQwNzkwOWZmMTJmODE3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_8b350ee8e6f341fbae5204d20a82ed20",
+      "statement": "Planning 图的节点顺序是 planner 到 executor 再到 replan；replan 写出 response 后结束，否则回到 executor。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/planning_bot.py#L221-L248",
+          "version": "repo-lines-v1:sha256:2d379028c2d60806bcc3a0c68d6c7b13b138985322dd769cabcc57fffd77ec72:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhNWVmZjMzMDhiMDk2ZjJiMzdkZWQ2MjQ4NWU0NmRiMThmZjcxOWRlYzUyZjMzOWQ3OTk2ZWRhMjI5MzU3MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlMDI5ZTM2MGFjYTk4ZmMzNzU2MGJhM2I3NzYxMWZlNDMzOTRkMjI3ZTBiYjU5NjljOGRkOTA2NGRiMDU5M2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3NzU0ZGNkODI4NDllYWVhOTJkZTRhNDgyNDI1MjIwYThmM2Q4NjhlNDkwZTk1MDQ3NjU3NTY5MDkzMjg0ZmIifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

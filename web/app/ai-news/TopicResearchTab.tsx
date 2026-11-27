@@ -320,7 +320,7 @@ export default function TopicResearchTab() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && !running && startResearch()}
-              placeholder="输入话题，例如：豆包视频生成 用户反馈、OpenClaw vs Cursor"
+              placeholder="输入话题，例如：豆包视频生成 用户反馈、短视频封面趋势"
               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[color:var(--separator-subtle)] bg-[var(--nav-active-fill)] text-[color:var(--foreground)] text-sm"
             />
           </div>

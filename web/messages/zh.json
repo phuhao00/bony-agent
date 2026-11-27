@@ -46,22 +46,6 @@
         "usersAdmin": "用户管理",
         "moreComputerUse": "浏览器自动化（Computer Use）",
         "moreComputerUseDesc": "网页操作、表单与自动化流程",
-        "moreSystemAssistant": "电脑助手",
-        "moreSystemAssistantDesc": "安装软件、修复网络、整理文件",
-        "moreDesktopOperator": "桌面操作员",
-        "moreDesktopOperatorDesc": "Blender/PS/Unity · 启动应用 · GUI 自动化",
-        "moreProgrammer": "程序员助手",
-        "moreProgrammerDesc": "Git/SSH · Redis/MySQL/MongoDB · 中间件运维",
-        "moreProductManager": "产品经理助手",
-        "moreProductManagerDesc": "市场洞察 · 产品创意 · 诊断迭代 · 运营增长",
-        "moreLegalAdvisor": "法律顾问助手",
-        "moreLegalAdvisorDesc": "案例解读 · 公司合规 · 法规政策 · 合同金融",
-        "moreClaudeCode": "Claude Code",
-        "moreClaudeCodeDesc": "本地工作区代码分析、修改与测试",
-        "moreOpenClaw": "OpenClaw",
-        "moreOpenClawDesc": "分布式 Agent 与集群编排",
-        "moreHermes": "Hermes Agent",
-        "moreHermesDesc": "Hermes 控制台与编排实验",
         "moreLarkCli": "Lark CLI 测试台",
         "moreLarkCliDesc": "飞书命令行与接口调试",
         "moreCustomerService": "AI 客服助手",
@@ -96,105 +80,15 @@
             "mediaShortDrama": "AI 短剧",
             "mediaMusic": "AI 音乐",
             "computerUse": "Computer Use",
-            "claudeCode": "Claude Code",
-            "openclaw": "OpenClaw",
-            "hermesAgent": "Hermes Agent",
             "platforms": "平台管理",
             "larkCli": "Lark CLI 测试",
             "architecture": "项目架构图",
+            "openwiki": "OpenWiki",
             "workflows": "工作流",
             "workflowNew": "新建工作流",
             "mealReceipt": "餐费票据",
-            "customerService": "AI 客服助手",
-            "systemAssistant": "电脑助手",
-            "desktopOperator": "桌面操作员",
-            "programmer": "程序员助手",
-            "productManager": "产品经理助手",
-            "legalAdvisor": "法律顾问助手",
-            "adCampaign": "广告投放助手",
-            "businessPartnership": "商务合作助手",
-            "procurementAssistant": "采购助手",
-            "gameArt": "游戏美术助手",
-            "gameDesign": "游戏策划助手",
-            "creativeApps": "创意软件",
-            "creativeAppFigma": "Figma Agent",
-            "creativeAppBlender": "Blender Agent",
-            "creativeAppPhotoshop": "Photoshop Agent",
-            "creativeAppUnity": "Unity Agent",
-            "creativeAppUnreal": "Unreal Agent"
+            "customerService": "AI 客服助手"
         }
-    },
-    "creativeApps": {
-        "title": "创意软件",
-        "subtitle": "连接本机设计与创作工具，查看安装状态并启动自动化脚本",
-        "back": "返回",
-        "loading": "正在加载创意软件列表…",
-        "loadProfilesError": "加载软件配置失败",
-        "loadEnvError": "加载本机环境失败",
-        "loadError": "加载失败",
-        "planFailed": "生成启动计划失败",
-        "runFailed": "启动失败",
-        "installed": "已安装",
-        "notInstalled": "未检测到",
-        "scriptLanguages": "支持接口",
-        "executablePath": "可执行路径",
-        "riskNotes": "安全提示",
-        "launchApp": "启动应用",
-        "openWeb": "打开下载页",
-        "launchSuccess": "{name} 启动请求已提交",
-        "launchPendingApproval": "{name} 启动请求已提交，等待审批通过后将自动运行",
-        "automation": "自动化",
-        "docs": "文档",
-        "moreTools": "更多工具",
-        "categories": {
-            "3d_dcc": "3D 数字内容创作",
-            "game_engine": "游戏引擎",
-            "2d_dcc": "2D 数字内容创作",
-            "design_tool": "设计协作工具"
-        },
-        "descriptions": {
-            "figma": "Figma 设计文件 · 插件开发 · REST API 自动化",
-            "blender": "Blender 无头批处理与渲染脚本",
-            "photoshop": "Photoshop JSX / UXP 批处理脚本",
-            "unity": "Unity Editor 批处理模式与 executeMethod 工作流",
-            "unreal": "Unreal Editor 无头命令行与 Python 脚本"
-        }
-    },
-    "creativeAgent": {
-        "loading": "正在加载环境…",
-        "unknownApp": "未知应用",
-        "emptyTitle": "{app} 自动化",
-        "emptySubtitle": "描述你想在 {app} 中完成的任务，Agent 会规划脚本或桌面操作步骤。",
-        "quickPrompts": "快捷示例",
-        "appInfo": "应用信息",
-        "appName": "应用",
-        "category": "类别",
-        "status": "状态",
-        "openDocs": "打开文档",
-        "downloadApp": "下载应用",
-        "openDesktopOperator": "桌面操作员",
-        "thinking": "Agent 思考中…",
-        "send": "发送",
-        "newChat": "新建对话",
-        "composerHint": "Enter 发送，Shift + Enter 换行",
-        "noResponseError": "未收到 Agent 回复，请检查后端服务或 LLM API Key 配置",
-        "sendError": "发送失败，请重试",
-        "launchSuccess": "{name} 启动请求已提交",
-        "approvalPrompt": "需要你的确认",
-        "approve": "批准",
-        "deny": "拒绝",
-        "approved": "已批准并继续执行",
-        "denied": "已拒绝",
-        "approvalError": "审批操作失败",
-        "taskRunning": "后台任务 {taskId} 正在执行中…",
-        "taskCompleted": "后台任务 {taskId} 已完成。{message}",
-        "taskFailed": "后台任务 {taskId} 失败：{message}",
-        "plugin": "插件",
-        "pluginConnected": "已连接",
-        "pluginNotConnected": "未连接",
-        "pluginConnecting": "检测中…",
-        "pluginInstallHint": "在 Figma 中打开文件 → 右键 → Plugins → Development → Import plugin from manifest → 选择 web/figma-plugin/build/manifest.json",
-        "pluginBridgeUrl": "桥接地址"
     },
     "login": {
         "brandSubtitle": "全链路内容生产与分发平台",
@@ -625,14 +519,12 @@
     },
     "labs": {
         "title": "实验与工具",
-        "subtitle": "专业 Agent 独立工作台 · 快捷分析 + 自由对话 · 点击卡片进入",
+        "subtitle": "实验功能与辅助工具 · 点击卡片进入",
         "filterAll": "全部",
         "toolCount": "{count} 个工具",
         "quickLinks": "快速入口",
         "groups": {
-            "assistants": "专业 Agent",
-            "automation": "自动化与桌面",
-            "dev": "开发与代码",
+            "automation": "自动化",
             "experimental": "实验平台"
         },
         "tools": {
@@ -640,65 +532,17 @@
                 "name": "AI 客服助手",
                 "desc": "MOD 安装 · 推荐 · 排障 · FAQ"
             },
-            "productManager": {
-                "name": "产品经理助手",
-                "desc": "快捷工作流 + 自由对话 · 市场/竞品/创意/迭代"
-            },
-            "legalAdvisor": {
-                "name": "法律顾问助手",
-                "desc": "快捷工作流 + 自由对话 · 案例/合规/法规/合同"
-            },
-            "adCampaign": {
-                "name": "广告投放助手",
-                "desc": "快捷工作流 + 自由对话 · 策略/创意/受众/预算"
-            },
-            "businessPartnership": {
-                "name": "商务合作助手",
-                "desc": "快捷工作流 + 自由对话 · Outreach/方案/条款/Pipeline"
-            },
-            "procurementAssistant": {
-                "name": "采购助手",
-                "desc": "快捷工作流 + 自由对话 · 供应商/RFQ/比价/合同/降本"
-            },
-            "gameArt": {
-                "name": "游戏美术助手",
-                "desc": "快捷工作流 + 自由对话 · 风格/角色/场景/UI 美术"
-            },
-            "gameDesign": {
-                "name": "游戏策划助手",
-                "desc": "快捷工作流 + 自由对话 · 概念/系统/关卡/叙事/数值"
-            },
             "computerUse": {
                 "name": "浏览器自动化",
                 "desc": "网页操作、表单与自动化流程"
             },
-            "systemAssistant": {
-                "name": "电脑助手",
-                "desc": "安装软件 · 修网络 · 整理文件"
-            },
-            "desktopOperator": {
-                "name": "桌面操作员",
-                "desc": "DCC 批处理 · 启动应用 · GUI 自动化"
-            },
-            "programmer": {
-                "name": "程序员助手",
-                "desc": "Git/SSH · 中间件探测与运维 · 测试"
-            },
-            "claudeCode": {
-                "name": "Claude Code",
-                "desc": "本地工作区代码分析、修改与测试"
-            },
-            "openClaw": {
-                "name": "OpenClaw",
-                "desc": "分布式 Agent 与集群编排"
-            },
-            "hermes": {
-                "name": "Hermes Agent",
-                "desc": "Hermes 控制台与编排实验"
-            },
             "larkCli": {
                 "name": "Lark CLI 测试台",
                 "desc": "飞书命令行与接口调试"
+            },
+            "openWiki": {
+                "name": "OpenWiki",
+                "desc": "用当前免费模型为本地 Git 目录生成 LangChain 维基"
             }
         }
     },
@@ -712,8 +556,7 @@
             "content": "内容创作",
             "media": "媒体生产",
             "publish": "发布运营",
-            "ops": "数据洞察",
-            "creative": "创意软件"
+            "ops": "数据洞察"
         },
         "tools": {
             "script": {
@@ -816,114 +659,13 @@
                 "name": "历史记录",
                 "desc": "生成记录 · 一键复用"
             },
-            "figma": {
-                "name": "Figma",
-                "desc": "设计协作 · 插件 API · REST 接口"
-            },
-            "blender": {
-                "name": "Blender",
-                "desc": "3D 建模 · Python 批处理 · 无头渲染"
-            },
-            "photoshop": {
-                "name": "Photoshop",
-                "desc": "ExtendScript · UXP 插件 · 批处理修图"
-            },
-            "unity": {
-                "name": "Unity",
-                "desc": "游戏引擎 · Editor 脚本 · 命令行批处理"
-            },
-            "unreal": {
-                "name": "Unreal Engine",
-                "desc": "虚幻引擎 · Python 脚本 · 无头 Cook/构建"
-            },
             "customerService": {
                 "name": "AI 客服助手",
                 "desc": "MOD 安装 · 推荐 · 排障 · FAQ"
             },
-            "systemAssistant": {
-                "name": "电脑助手",
-                "desc": "安装软件 · 修网络 · 整理文件"
-            },
-            "desktopOperator": {
-                "name": "桌面操作员",
-                "desc": "DCC 批处理 · 启动应用 · GUI 自动化"
-            },
-            "programmer": {
-                "name": "程序员助手",
-                "desc": "Git/SSH · 中间件探测与运维 · 测试"
-            },
-            "productManager": {
-                "name": "产品经理助手",
-                "desc": "市场洞察 · 产品创意 · 竞品分析 · 迭代优化"
-            },
-            "legalAdvisor": {
-                "name": "法律顾问助手",
-                "desc": "案例解读 · 公司合规 · 法规政策 · 合同金融"
-            },
-            "adCampaign": {
-                "name": "广告投放助手",
-                "desc": "投放策略 · 创意文案 · 受众定向 · 预算复盘"
-            },
-            "businessPartnership": {
-                "name": "商务合作助手",
-                "desc": "Outreach · 合作方案 · 条款要点 · BD Pipeline"
-            },
             "workflows": {
                 "name": "工作流编排",
                 "desc": "可视化节点编排 · 自动化流水线"
-            }
-        }
-    },
-    "assistantPage": {
-        "newChat": "新建对话",
-        "freeChatTitle": "继续对话",
-        "freeChatHint": "Enter 发送 · Shift+Enter 换行",
-        "panelQuickAnalysis": "快捷分析",
-        "footerIntro": "需要跨 Agent 协作时，可前往",
-        "footerMainChat": "主对话",
-        "footerMiddle": "，例如说",
-        "footerSuffix": "，路由器会自动调度到本助手。",
-        "tools": {
-            "productManager": {
-                "composerDesc": "用自然语言描述市场、产品或增长问题；可与上方快捷分析配合使用，互不影响。",
-                "composerPlaceholder": "例如：帮我分析 AI 笔记赛道的竞品格局，并给出 3 个差异化产品点子…",
-                "footerExamples": "「帮我做竞品分析」「想几个产品点子」"
-            },
-            "legalAdvisor": {
-                "composerDesc": "描述法律、合规或合同情境；输出仅供参考，正式事项请咨询执业律师。",
-                "composerPlaceholder": "例如：员工离职竞业限制条款是否有效？SaaS 公司数据合规要注意什么？",
-                "footerExamples": "「解读劳动合同法相关案例」「帮我做合规体检」",
-                "disclaimer": "本工具输出仅供研究参考，不构成正式法律意见。"
-            },
-            "adCampaign": {
-                "composerDesc": "描述产品、渠道、预算或投放目标，Agent 会给出策略与创意方向。",
-                "composerPlaceholder": "例如：SaaS 工具月预算 5 万，抖音和小红书怎么分配？",
-                "footerExamples": "「制定信息流投放策略」「写 5 条转化向广告文案」"
-            },
-            "businessPartnership": {
-                "composerDesc": "描述合作目标、对象或条款问题，Agent 会给出 Outreach 与方案建议。",
-                "composerPlaceholder": "例如：我们是 AI 教育品牌，想联系 K12 渠道做联合推广，第一封邮件怎么写？",
-                "footerExamples": "「写合作 Outreach 邮件」「评估目标伙伴匹配度」"
-            },
-            "procurementAssistant": {
-                "composerDesc": "描述采购场景、供应商或成本问题，Agent 会结合市场信号给出可执行建议。",
-                "composerPlaceholder": "例如：帮我评估三家云服务供应商，并起草 RFQ 需求要点…",
-                "footerExamples": "「评估供应商」「起草 RFQ」「比对报价」"
-            },
-            "gameArt": {
-                "composerDesc": "描述视觉方向、角色或场景需求，Agent 会输出美术策划与参考建议。",
-                "composerPlaceholder": "例如：二次元 RPG 手游，帮我梳理主角和冰雪主城的视觉风格…",
-                "footerExamples": "「写角色美术 Brief」「制定 UI 美术规范」"
-            },
-            "gameDesign": {
-                "composerDesc": "描述游戏创意、系统或关卡需求，Agent 会输出策划框架与迭代建议。",
-                "composerPlaceholder": "例如：Roguelike 卡牌手游，帮我梳理核心循环和第一章关卡节奏…",
-                "footerExamples": "「写概念案」「设计养成系统框架」"
-            },
-            "programmer": {
-                "composerDesc": "描述开发、部署或基础设施问题，Agent 会结合本地环境给出建议。",
-                "composerPlaceholder": "例如：帮我检查 Git 状态，并列出部署前 checklist…",
-                "footerExamples": "「扫描 Redis」「检查 Git SSH 配置」"
             }
         }
     },
@@ -1094,5 +836,28 @@
             "inputPlaceholderCode": "描述你的问题，或从右侧工作区附加文件…",
             "railTablistAria": "侧边栏视图"
         }
+    },
+    "openwikiPage": {
+        "title": "OpenWiki",
+        "subtitle": "LangChain 开源 OpenWiki。用当前 FreeLLM 给一个独立的本地 Git 目录写维基，不会改本仓库已有的说明页。",
+        "refresh": "刷新状态",
+        "loading": "正在读取状态…",
+        "cli": "命令行",
+        "visualize": "可视化服务",
+        "model": "模型",
+        "cooled": "这个模型正在冷却",
+        "ready": "这个模型未在冷却表里",
+        "credentialMissing": "没有读到 FreeLLM 客户端密钥",
+        "path": "Git 目录",
+        "pathHint": "必须是该目录自己的 Git 仓库，不能是本项目根目录。示例样本在 storage/temp/openwiki-sample。",
+        "command": "命令",
+        "generate": "生成维基",
+        "generating": "生成中…",
+        "job": "最近一次任务",
+        "pages": "已写出的页面",
+        "noPages": "还没有页面",
+        "rateLimited": "上游限流，已停止",
+        "openVisualizer": "打开可视化",
+        "loadError": "状态读取失败"
     }
 }

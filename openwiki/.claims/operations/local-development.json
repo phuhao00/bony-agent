@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:2eb2bfc37411b4308eeeac1085d75cfd2aa3fbfe5c13f0458786a1fcd1b320c4",
+  "claims": [
+    {
+      "id": "claim_75e89cc32ae442498416a693b320d838",
+      "statement": "start_local.sh 会杀掉 8000、8001、3000、1420、50051、50052、50053 上的进程，并 pkill node 与 python3。它按 backend/.venv、根目录 .venv、根目录 venv 的顺序选择已有解释器，都不存在则退出；随后在 0.0.0.0:8000 启动 uvicorn。",
+      "evidence": [
+        {
+          "resource": "repo://start_local.sh#L156-L193",
+          "version": "repo-lines-v1:sha256:54ef9843dfbab2dcfe362eb674e4403e21a0d6304572d3f1c4f0e81d34a3e5dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ODFlZmE5NTJlZjE0ZjMwNWY4ZGZjMWU1MDcxNDE3NDU4ZDllMDdjNzc4OGIwYWIxMmVhNTNhZTM4MTRjZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3NjlkMjM3Y2Q0MjBiOWQzOGI5ODFhMGE0ZjY3NzAxOTBhNGE4M2RjYTFmZTU2YzRmNWJhMWUyY2JjMGVmNzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2MjI2NDg4NmU4ZTY2NGQyZmI5MmYyMDFkNjI5YWY3ZTRhODlkZmZmNzQ0OTQzZWYwYjQyMGJhNmUxMGJkYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIxYTMxNWZmMWM4MGE5YTI1ZmUzN2IwNTI2MTE0ZjI4YTRhZjA2NWZkYjU5NWExZGExYzNhYTYxMmNhNTI1MzkifQ"
+        },
+        {
+          "resource": "repo://start_local.sh#L74-L77",
+          "version": "repo-lines-v1:sha256:32fca33424c79a15539819d21eeca3d9a49097f2e8e429562054ffcc4e164e88:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTI5MjQ2MmZjYjU4MjRmN2NiMDk2YjFlYmFiY2Y0YzkzY2EzZjllNzUyZTFkMjY4NDRkYjQ2ZDNmNTY1MTg3MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGNhZWFkYTA4ZjZmZTg5NmEzYzJmZGEzNjdlMzk4ODQ0ZDlhNTM0YjYxNjVmM2RjMzNlZjM4ZTgyMTNjN2NlNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTVmN2Y5YjRmNTQxYzk1NTcxNWYwNjlhZTg3OGFhNGNlMGZiYzg3NzcxYjIwMDcxMWIyNzBkYTA5ODE4YTJhOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODE3NmE4Y2I2ZTc4M2M0ZWNlOGFiNWNkNWIyMzg1YmY3NDkzY2Y2MjA1NmQ1NjgzYTIxNWIyODgyMjRkZWYxNyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_172966c6057643c8997101efb3fa6fe5",
+      "statement": "一键脚本会调用 start_media_mcp_server。该函数默认在 127.0.0.1:36850 启动 services.bony_tools_mcp_server；端口已有进程时复用，START_MEDIA_MCP 不是 1 时跳过。",
+      "evidence": [
+        {
+          "resource": "repo://scripts/start_media_mcp.sh#L7-L54",
+          "version": "repo-lines-v1:sha256:6536442689e2d3b87c558de4125f8807404ffa83561047abe0811b809f70f6fd:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlOGNlYTBlZWE1YTM5MjgwOTA1MWQ3NDgzMTIwNDRkMTgzODBhODZhMmE4NGJhOThlOGM3Y2JmMjIyNmMwODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkNTdlY2RmYmViMGU2NmQzZDI1OTQ3MmI3OWYyNzFjMjIzYTRhNTllMDk1MjllZDQ4ZjdiZTNmOTU4OWYwNDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2ZjIwZGMyYmFkNjZmOTk5NWY2MmRmMmYzNWI4NGVlYWQ1ZGQxOTJlY2FkNWU5ZDFmMTg0NGEwMzJhZDE2ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlNzcxYzRhZjZhZjZkZTNmNDlhNGE4ZmJmNjgxYjAxMzIwMGM0ZTkyMmQ2YjE4YTIyZTNiOTY1NzdmNTVmNTIifQ"
+        },
+        {
+          "resource": "repo://start_local.sh#L195-L198",
+          "version": "repo-lines-v1:sha256:a24e626825b58781f89fd0e0732d102613e147331d1261592c55fa1493468e87:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJiMTFiMGNhZTI5NmJiNGEzYWFiMmYzNzY0NTJkMTg4MmFiNmQyMTdmNjgxNDg0ZGM3OGY2YjczZDM2NTRiOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTFiNWRiYzRkMjUwMjU0ZmM2YWEwMThjYTJmMzIyYzJmZWVmYjUyYWI5Nzg1NWJiYjM4MThhMmE3OTEzYzg4NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzFkYjZjNjYwNWVjZDllYWY4ZjhkNGVkNDYyYTI1YzQxZjk2MWJmMThiZjgzNTkyMzIxNmRlNWI3ODcxYTJlYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmI0MDg0NzM4MGEyYmZlY2Q2Yjg2OWVkMzNhOTFlMDFmMmU5ZGVmNTE2NDViZDQ4ZDM1YTJjM2UyMzkxNTc0OCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_f688c0d7e6604c67a2d731e75020e314",
+      "statement": "scripts/start_freellmapi.sh 不杀其它进程。它要求 vendor 构建产物、storage/temp/freellmapi/.env 和 freeapi.db，然后在 127.0.0.1:3001 启动并关闭仪表板。",
+      "evidence": [
+        {
+          "resource": "repo://scripts/start_freellmapi.sh#L1-L38",
+          "version": "repo-lines-v1:sha256:142f2acb6d39557615facc5f57694fc74a293c43493322b28010d61de3cc5e2a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkOTVmYzA0YTgwYzk1MmY0OWNlNDE4ODYyN2M1M2IwZmJlOGM0NDA0MWI5NTJkNTkyYWNkMWRlOTk4NjE0NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZDA2YzE3ZmRiNmVlY2E0ODQwMGNlZmE4ZGNmYjBmOTkwZTgzZjU1ZTZhODdjYWE2YjljZTE2YTc0YTNmOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_138ee80c0e7445d1af7f5cf91b362e9d",
+      "statement": "backend/.env.example 把 AI_RUNTIME 设为 dsh，示例 LLM 供应商是 alibaba、模型是 qwen-max，并把 freellm 的 base URL 示例写成 http://127.0.0.1:3001/v1。",
+      "evidence": [
+        {
+          "resource": "repo://backend/.env.example#L5-L29",
+          "version": "repo-lines-v1:sha256:9aff8976ddab08e3a6791b51c62477e422884a3f6505194afc59b135f80c9503:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2OTg3MzMyMzgwMDgxM2M5Yzg1MWY4MGNmYTE2NWI1NDBmOTcxZTI1NjBmYjFlZWFkNmQ4YjJjNmU5N2UwM2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwMTQxYjdiNThkZWIwYjVhNTM4NzE3MjRjYTg4MjhhYjcyN2U2NTQ2OGM0MGI1NDc2MTczNTAxZDI4YWRmYWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2NzQzYzEwODYxNThkZWJhNzgyOGM1MGI0NzcwNzUxODUyZTQ3MTc3ZTA0NTVmNDZhY2QxMWMyZWUxOWI0M2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkZjFjNmZjZDZlNjlkNGUzNDBiMDJkZDAzNGU2ZmE1YTcwYjYyZDQxZThjYzJlMzQ3ODJmNGNkOWU0YTRmMmUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

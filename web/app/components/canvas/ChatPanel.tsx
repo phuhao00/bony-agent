@@ -56,7 +56,7 @@ function classNames(...c: (string | false | null | undefined)[]) {
 
 const FALLBACK_MODELS = ["GLM-4", "Gemini 1.5 Pro", "DeepSeek-V3", "OpenRouter"];
 const FALLBACK_SKILLS = ["Default", "Creative Boost", "SEO Writer", "Code Review"];
-const AUTO_MODES = ["Auto", "Orchestrator", "Planning", "Lobster", "Chat", "Claude Code"];
+const AUTO_MODES = ["Auto", "Orchestrator", "Planning", "Chat"];
 
 const DEFAULT_SKILLS: SkillOption[] = [
   { id: "animal-podcast", label: "Animal Podcast" },

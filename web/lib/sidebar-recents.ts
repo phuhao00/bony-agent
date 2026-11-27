@@ -2,6 +2,33 @@
 
 export const RECENT_STORAGE_KEY = "sidebar.recents.v3";
 
+/** Routes for assistants removed from the product. Recents must not link here. */
+const RETIRED_ASSISTANT_PREFIXES = [
+  "/programmer",
+  "/product-manager",
+  "/legal-advisor",
+  "/system-assistant",
+  "/desktop-operator",
+  "/game-art",
+  "/game-design",
+  "/ad-campaign",
+  "/business-partnership",
+  "/procurement-assistant",
+  "/claude-code",
+  "/openclaw",
+  "/hermes-agent",
+  "/creative-apps",
+  "/code-analyst",
+  "/architect",
+];
+
+export function isRetiredAssistantHref(href: string): boolean {
+  const path = href.split("?")[0]?.split("#")[0] ?? "";
+  return RETIRED_ASSISTANT_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  );
+}
+
 export type RecentEntry = {
   href: string;
   titleKey?: string;
@@ -15,7 +42,12 @@ export function readRecents(): RecentEntry[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(RECENT_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as RecentEntry[]) : [];
+    const parsed: RecentEntry[] = raw ? (JSON.parse(raw) as RecentEntry[]) : [];
+    const cleaned = parsed.filter(
+      (entry) => entry?.href && !isRetiredAssistantHref(entry.href),
+    );
+    if (cleaned.length !== parsed.length) writeRecents(cleaned);
+    return cleaned;
   } catch {
     return [];
   }

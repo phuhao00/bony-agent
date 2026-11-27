@@ -37,12 +37,6 @@ def test_select_graph_planning_keywords():
     assert route.graph_id == "planning"
 
 
-def test_select_graph_lobster_keywords():
-    req = ChatRequest(input="运行龙虾流水线采集热点")
-    route = select_graph(req)
-    assert route.graph_id == "lobster"
-
-
 def test_video_publish_orchestrator_pipeline():
     text = "生成视频并发布到哔哩哔哩"
     assert is_video_generation_publish_request(text)

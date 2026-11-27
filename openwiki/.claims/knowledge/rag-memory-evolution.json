@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:369c282a52bf6e7836d46064d7e4a25e1569463c31dad6c47ecfcc90f9072f97",
+  "claims": [
+    {
+      "id": "claim_65db5b6f0a804e78b0947678773a6b67",
+      "statement": "RAG 索引持久化在 storage/rag，上传与知识文件分别在 storage/uploads、storage/knowledge 和 storage/temp/knowledge_uploads；search_knowledge_base 只查询 RAGManager，管理器不可用时返回错误字符串。",
+      "evidence": [
+        {
+          "resource": "repo://backend/tools/rag_tools.py#L9-L34",
+          "version": "repo-lines-v1:sha256:4745e1477fe5fcb4cc46c3d345f1c5b30a92ec3883d3ac67e75b8e7fefe9f038:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzNGU1OWQ3ZWFkY2E4YTkyOWEyNWZhNjBiYjU0ZmY2YjhhZmIwZmFkOTQwOTljZDFjODg5OGRjZDViZTk2OGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjOGNkOGM3NGRhMDgwMzg1YzY1YjA5YzM5YmMzZDAzMjMxZGQ2YzUwYzYyNzQ0OTU2ZTVlZDhjMjkzODM5MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyNjhhYmVlNDQwZmM5NjQwOTM1ZDY5NWEzOTkxZWQ0YjJkOWY3N2I4ZjY3YzIyMmFmMDQxYzZmZmRlNDMyMjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzNTVkM2RmZWMyOWFjMzdiNDY0MjlkODJhYjk4OTI1YWU3Y2Y4M2VkOTE3MTc3MGVjMGQ1NDFhZmMyOGY1YzQifQ"
+        },
+        {
+          "resource": "repo://backend/utils/rag_manager.py#L102-L109",
+          "version": "repo-lines-v1:sha256:e9ffd56edef0a222fa57e1a52c634b89659517f7b7c86774c4e46f5aad7393c0:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDk2NDY2ODE4NzA2OTg5NDM2ZTQ4MzhhZDk0NGE0YzMzNjg3NTRkZDY0MGE4OTRmZGExNzJjYWY5MDAyODlmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTI0ZDQ2MzJkMjUyM2JkZmQ2OThkY2ZmNTJlNDlkNzZjOWZlZmM3YmY2YWFlNWY3MzRmOWFjNzFlMmViMjY3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDMxODk4ODEzMmFhZGZkMWE1NDhjY2M2YzE4ZmRmMGFjMDgwMTg2ZDQ5M2IzOTk2NTQ4ZTEzMWQyZTI2NGU2YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTY0ZDNkMzQxZGU4ZDUxZWI5ZTQwZTc0Y2YwYzBhZDdjZTMyMzY4ZmE5YWY2ODUzNDY2ZjdmMzczYjViNjdhNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_f3116835b3aa4dd2bb9eb11ad64daf28",
+      "statement": "长期记忆存在 storage/memory，TurboVec 不可用时退回 memories.json。prefetch 只保留 status 为空或 approved、且知识层允许进入提示词的命中；对话预取还要求 chat_memory_recall 打开。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/chat_service.py#L38-L48",
+          "version": "repo-lines-v1:sha256:ba6b5e0f6267bf06606aee8472de44b7d32295a5bd2272ba442463994ca986e8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0NDRmYmE5YWM3MWFmZmU1MGIwYjViOWE4MDcwYmNiN2E4YjJkMmU4ZmU3NjQ0OWVmMmJjMzM5OGNiNTcyY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwMGI0YzY0NTNiMDgzY2EwNzc5ZWNiODJhYmZkYTY4NmYxNTQyMjhiNjM2ODdkMmU1NTc1NGM2ZDM3YzNiOTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhMDdiNjdjZmI3YjEzMWE1ZmNjYzgwNTY3Mzc3YTY5MzJmNzM5MTM3MjgwZDgyODU2ZDgxZGQ3OGMxYzdlZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNkNTVhZjZhOWQ1NGZmMjE4NDJlZGQxMzMwYzEwMDc3OGM4M2RlYTJmYjY0NGZkY2UxNTcyZGVkN2QwNzc2OTIifQ"
+        },
+        {
+          "resource": "repo://backend/services/memory_coordinator.py#L88-L118",
+          "version": "repo-lines-v1:sha256:866f5010fe9fd2dc1341d4570e71c601e0652f509e53fb94e935d10aae69d3dd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxMmNhNzNhMGZkZWJmYThjOTQzYjdhODFmNWU0YzhlODFlMDhkYWNlOTI5NjNlZTdhZjE0ZWVjYmM3MDBjY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOGE5ZTljMzI1MjgyMGM2NWE4MTY1MjBiOGRiNDkzMjI4MDg0OWVjOGM3ZDJlYjYyNzJhZmRmZWJlMDU5YzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxMmJmYjY0OGQzMmZkYmVmNzI2MjM3MjczNTdhMjMwYzE1Y2I1YmY4MTYwOWJlZGM5YWQ2MmNkMDkzYzJkZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ZWRlYzg0NTY4N2NjMDY0NTgyZjViZTk4ZDY5ZWRlOTdlZWQ0YjI5YzE0ZjJjNWI4YjA0YTI0MTM0OTAxOGUifQ"
+        },
+        {
+          "resource": "repo://backend/utils/vector_store.py#L137-L149",
+          "version": "repo-lines-v1:sha256:d12dee7928de3f306efae696b000c78eed51dbad4a7294d7e3fa6496b9615c66:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2ZGM1MjJhYWVhNDg3YTcwODFkNmRiY2RhODUzOGY1MDAyMjlkOTJhMTJiMDZiZjYzZjU4NjYxOTgxNjg4ODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjOWM0ZDliYjk1ZTc5MDk4ZDI5NDU4YjQzMjI1YzZjMzExMWU1NzJmM2IyOWMxZWFlMTBhY2Q1NmVkOTc4MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlMGZiOTg4YmNlMDdlOGJlYWM2ZjhmYzAzZjdlMWM1NDAzNmU5MGJlNzQ5MjEwZTBhYWM2MjNkNjc1MGQ2ZWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmNTg5OGQzOGYzOTZiNzMwMjcwZWExMGViNTJiYjQ5YzI5Y2UzYmM3NTAzMTY3YzRhNGViMTJjNDliZDRiMTkifQ"
+        },
+        {
+          "resource": "repo://backend/utils/vector_store.py#L28-L34",
+          "version": "repo-lines-v1:sha256:7b71e9bb17fc865a306d3724251ecb2d829c7b22e6822f12cd8c87b7a181dad9:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDVjZjI3YjYwYTI2ZjY2NmYyOWExYmVmOWQwZmFkM2Q3NTE5NzdmNDQ4YTg1MDkzMmJkNDA3MmZmZDU3NzQ0YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGFmNWFlZTJjMjA1MDYxM2U2MWMxMDJhZmQ1MjU0NDEwM2JjOTFhMDY1ODFlOTQzMTAwZTA2ZDFiZWM5Y2RhZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjc3NjliOWYwMjBlMmVmZGQxNTg3MDNlZjU0NjdlMzAyYWFkZTNkNDQ5YjZkNmNjMTBhYmRhNjljODE4ZGM0NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2M1M2VkN2ZlMDUxZDU2MGI1OTVmMGY4Njc3NDc0YjZkNzc5OWE3NzEyODhhODc3MWQ4NWFjNWNiZGRkNDU0YiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_5e348626315940cb8294dbff30907bdb",
+      "statement": "after_turn 记录 chat_turn 学习事件并追加会话消息，不把回复写入向量记忆。向量写入要经过 prepare_memory_write，且仅在动作为 write 时调用 add_memory。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/memory_coordinator.py#L238-L282",
+          "version": "repo-lines-v1:sha256:9fc8a84713c39f563f6d6c2c90208fcf3c10586496b243b2532ceb4c10d18ece:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0YWM5ZTA2NWFmN2MxMTlkMDA1ODFmZTY1NDUwOTM5ZjcxNDhiY2JiODE5MTQ1Yjg2MGQyM2FmMmQwYmJmZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1MTFmNDI2Yzk5ZDhmMGEyYzFmOTZkNzczYTljNzQyM2FlNmQwNDI2NjgzOTMyZDQzYWM4ZDRmNDZjNDk1MDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiNTkzMTQ0MWFhMDdkMmMyN2UxMjZkZDMxOGMxMWUwNGQzZTBlYWEwMjA3NDg1MGZhMWMwM2RkNTMxN2I2NmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxOTQzODVmZjU2ZDFiMjA4YmM3OTZiMzhkZTQyZWMwNGE1NjJkODczOWJkNjQwMjMxYjg2Mzg2YzQxNTc4OWYifQ"
+        },
+        {
+          "resource": "repo://backend/services/memory_coordinator.py#L284-L293",
+          "version": "repo-lines-v1:sha256:066ba9cd2517d1c370e53462296f321c7a9acdc34ad809bd4e907b0822939f2a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMWIzNTRmMGExNTYzM2E2MDc2NDM3YTA1ZDJlYWEwY2VjOGVlZmQ5OTIxMTAyNjA3OWE1ODAyMTA1ZDk5MWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1N2NlMjhkMDBmZTAyMmRmZjAzYjAyZjVlZGI1OTViMjA2YTg3MGZlNzhkMWU4MzJlOGJmOTE1ODhlYjg4YjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmMmRhOWQzYzY4ZTkwZjhiZGMwNzVlODc4MGQxNmU5NWJiYjAyZDZiMGUxZGM1YzQ1ZGQ1YWFlMGUwNTBmYWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0ZTYwZWVlNTU0NDM0OTM4OTljNzRlYjk2M2E5OWMxODY5MTQ2MWNjNmIyNjk4MTRkZmZjMTRlNzgyYzdhZWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f2a6b607cca04b0b8f50deb241a6ae7e",
+      "statement": "偏好信号追加到 storage/evolution/preference_signals.jsonl，只接受 upvote、downvote、thumbs_up、thumbs_down、comment、useful、rejected；目标类型为 memory 时再记录记忆结果。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/evolution_signals.py#L19-L24",
+          "version": "repo-lines-v1:sha256:bae12af6d1343fde3af445d2b598cd110de22b446ffbadcd0ae0f16105f15ed9:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDMwZGVjMzQ1ODZlODhlYzk2NzdlOGQ1Yjk5YTUyMTFjNTdlYzE5M2U5NTkwYjEwYTdiODAzNzE3M2ViYTBlYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTRiNTI1YTRiZmYxN2RiODAzZjIxMjI5OWM4YWIzMDYzY2M0ZDg0YTliZWViMmQwN2RhNDdkMDE4NzY1NmE4OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjAyZWY1NDM3MzNkYzYzNjdlNjhhYzkxOTJlNWY5ZWFmNTY2MTYxNmNmZjRjMjMxY2Q4ZGVlNWI5Zjg3NzA0MSJ9"
+        },
+        {
+          "resource": "repo://backend/services/evolution_signals.py#L47-L112",
+          "version": "repo-lines-v1:sha256:20c6e3a436027bcb1eee037882a5bc00424e8b9fa725b117772a1b8430c66bba:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxMzA1MmFhZDc3NWY3YjRkZDUwZWNlNzk4MGJlMTZiZDY0ZjU5ZDUzYjgxYTk3MTBhZjZiZWExMzIyOTRmMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwM2U5ZmYyMmRiY2RjNzc5MGQwYWMyMjc2NmQxZWRhMDU1MTUyZjZiYjY2MzI3ZGUxMjM1ZTM5ODViYjg2OWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0YjJhNDRhNjYyOTk5MTY3NDYxNjZhMjY5OTA1OTJmZGZmYmY3YTNhMzAxMzQ0ZDYxNDkyMjBlMzc4YzBkMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0MTMyNDY2MGFlZDdmNzY4Y2M3MmQwZmNiNjYwYzk2Y2E2ZTlkODY5ODllMDVkZTEyZDJhYWU0YmQwMGQ4ZWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_390aaf46249e4430b211a8aecec5e52f",
+      "statement": "上下文知识图谱在每次调用时从注册表和已配置供应商拼出，不检索 RAG。编译型 wiki 写在 storage/wiki，page_id 逃出该目录会抛出 ValueError。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/context_knowledge_graph.py#L69-L99",
+          "version": "repo-lines-v1:sha256:b1227d2a1dc3fadf5b3a613515b06e8296d64e9f8faeb2394376a953acafb3dd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYjljMzViMDkzMTg5MTJlYWNhYzQ4MzQxOGEwNzhkYTJhMmE4YzkyMWI4Yzk1YTY2ZmI0ZjQxNTRmOTBkN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3Y2Y4OGI1ZmZlNzZiZGJkNzgxOGZjNjdjODZjMjQ1M2QxMzljMTEzOGI4ZDA1ZjQxMjNiYjg0YTE3ODY2NjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiNDY4YWQwYWJkNWRmODYyMGJiOTRiZGZmZTg1ZjQyMTEwZWNkYThhZjc2NGE0ZDVjM2JhMDZiYWE1Zjc3M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkMjMzMTY4ZGFiYWIxZmMyNDU0MWM5NmViMTgzOTU1ZThiNmE3MzJlMzg4YTM5ZDdkMTY3ODNlY2Q5ZjJlZWEifQ"
+        },
+        {
+          "resource": "repo://backend/services/wiki_compiler.py#L135-L158",
+          "version": "repo-lines-v1:sha256:3724aa7cac1546aac8e37fa1199fe6b298805df5e6800acb52765c2b210368d3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4Nzk4ZWQ4OTM3YzllMmZmOGQyMjU1ZTRlZjlkNzlkNTgxNzZjNGE2NTYwMTY2OTcyYTQ1NTkxNWMxNWRjNjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyYTA3ODg1ZmVjYzZkYzhjN2FjZTAwNTY0Mjg3NTFhMGI2NmRmODJlY2ViZTZlMjZhMWY3ZGYwNGRiZGMwZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE4YjRiMWFkOGYyODJhZDMzZTdlZGZmOWMzMDUwM2QyZjcxN2Y0MDk2ZjJkYjRiNGViOGYzNWE3MDE3ODYxYmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwODU2NTFhNzZjODg1OTFiZjUzYjNmOWY0MGNiODg1ZTRiYmVlNGU0NWE3YjhiOTcxODk3ZjVhMDEyOTk3YWEifQ"
+        },
+        {
+          "resource": "repo://backend/services/wiki_compiler.py#L26-L26",
+          "version": "repo-lines-v1:sha256:e0c5628542d04f200754e84e34e8be11cfb9b19bc6a6a48c9ec37240fe8a517e:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTBjNTYyODU0MmQwNGYyMDA3NTRlODRlMzRlOGJlMTFjZmI5YjE5YmM2YTZhNDhjOWVjMzcyNDBmZThhNTE3ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTBjNTYyODU0MmQwNGYyMDA3NTRlODRlMzRlOGJlMTFjZmI5YjE5YmM2YTZhNDhjOWVjMzcyNDBmZThhNTE3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjAyNWQ5ZDc3ZWNhNjEyZjgxYmVjNWI5MmE1MzE4MTI4MjIyZDE5YjczZGNlNTEwMTg0ZWY2MTQ2OGNiOTc0ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTAwNmE0ZWZiMDJiMGMwOTIyZmI1ODA5OGM5Yjc0NDZmZjI2ZGQ2Y2ZiMTZjMGQ2MjVmZTlkNTQxYTgyYzJkZiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

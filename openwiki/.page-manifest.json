@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "/openwiki/agents/routing-and-chat.md": {
+      "pageVersion": "sha256:e7373e04e19643d361084e0fc96b45f0211badf48b1e8ac20f1a7aec96beb044",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/architecture/system-map.md": {
+      "pageVersion": "sha256:d2fd47a84bee4970754e6309261c06e1cf74897d42b1918bebde2c8ad97e9fa5",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/desktop/local-automation.md": {
+      "pageVersion": "sha256:ae18f0c807e2c38808d5c8a5396a2da9bc57705a2165a713fbce1dd821af2750",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/frontend/product-surfaces.md": {
+      "pageVersion": "sha256:0243a74345fee36e81eeb4a9438f7fb670815a7ec2343281c6be25e4cd607f85",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/knowledge/rag-memory-evolution.md": {
+      "pageVersion": "sha256:369c282a52bf6e7836d46064d7e4a25e1569463c31dad6c47ecfcc90f9072f97",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/labs/vertical-assistants.md": {
+      "pageVersion": "sha256:bb8082c696bb92b72147794c67ae0bc0ad418747b15dacc48defc65134ac1868",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/media/generation-pipeline.md": {
+      "pageVersion": "sha256:a5dbc9d90708a3d6e1ed0158ae2be4f6c5e06d2d797fbaa167215991c8e2a05d",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/operations/local-development.md": {
+      "pageVersion": "sha256:2eb2bfc37411b4308eeeac1085d75cfd2aa3fbfe5c13f0458786a1fcd1b320c4",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/publishing/connectors-and-scheduler.md": {
+      "pageVersion": "sha256:00b4709549cff3d18e45c251c1cda2b189737e28c884b4873aba8b7d8d17ebfa",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/quickstart.md": {
+      "pageVersion": "sha256:18efc3f65bbc94d7361e7dec6c2af11bdd1bfcffb3605deee98bc7aa66006f21",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/runtime/deepseek-harness.md": {
+      "pageVersion": "sha256:01cc418bb0d9b626c4b3065bb298812780289c5a57903b1dbc8ebd4d4446a163",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/runtime/llm-providers.md": {
+      "pageVersion": "sha256:101d4c9e6400f2448c2fdb083c4b9a6dfe1ed01bfece66f4849401b76bc0a908",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    },
+    "/openwiki/testing/runtime-and-routing.md": {
+      "pageVersion": "sha256:bbf64bbe32ed154fc25df2e6fa4a7171d586e97b7d1ea97bf17753f92ca18d33",
+      "completedBy": "cursor",
+      "completedRunId": "c1d4b54f-6358-44cd-a92f-3ff322906137",
+      "gitHead": "ba47dc90ac30807c33cdc7887885001db5619c96",
+      "sourceFingerprint": "sha256:96b62b25f1ebf48b2178893a6517d0358e3faef6ca8f7eaec3811b40ccfc7d97"
+    }
+  }
+}

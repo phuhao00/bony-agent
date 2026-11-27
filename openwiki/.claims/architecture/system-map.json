@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:d2fd47a84bee4970754e6309261c06e1cf74897d42b1918bebde2c8ad97e9fa5",
+  "claims": [
+    {
+      "id": "claim_a82150200aa0427285d208a493e48df8",
+      "statement": "Next.js 根布局用认证、偏好和聊天会话 Provider 包住 AppShell；开发配置把 /api/backend 重写到 http://127.0.0.1:8000。",
+      "evidence": [
+        {
+          "resource": "repo://web/app/layout.tsx#L17-L33",
+          "version": "repo-lines-v1:sha256:74dae917c689e96dff5a571cc6fc44a10ee9972f8a407feb1f0ad794f298f712:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MDIwOTgwNzA2OTc3YTZiZDU0NGI1OTVhYWQ4ZjgwYTc1M2IyMTNmMmI3NzVjNzgxZGFiZTQ0NmFmN2YzYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZGQzNjdlMDAzNjE4ZGM2ZTdlYzJiZjE5MTQ2ZTM5YjdhYTY4MjQ2MTA5ZTNiNzhjZmNlYWYwZjQzYWYxYzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyM2ZiMDFlNDA1YWZhOTc5ZmI3NDBhMjJlNDRhZjhhNzQ3NDk2YjhjNTEyYTgyYTY3MzIyZmQ5YjllY2E2OGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiOGI2MDBhNWI0NDhiMWU0ZDAyZGYwOTc0NmVkM2NhMzE3MmY3NWM0YWFiYjAxZGRlMDgwZTM2Y2FiMDc0YjQifQ"
+        },
+        {
+          "resource": "repo://web/next.config.ts#L33-L39",
+          "version": "repo-lines-v1:sha256:e817ab45e5f5827ec03547c829e5f71a967fdb052e94119199d06186517f83c1:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWUwYjM0YTkxM2RkYTczNDkxZGI2MDNhNTkxZjRiZTkwMjdkYTI0ZTc4NWJjNjExZWNlNzRjYzU1ZjNlOGYyMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjk1OTI4MGY2MTU2YzFmNjUxYjUyMmIxYjE4NjE2M2I2NmRiNDVhZGJmYTliYzY3MWJlZDA3MzUyOWVlYzFkMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGRkNWU3NjgzYjgyYzE5ZGJiMDhjNDlkMjZhYzhkNDExMTc5NzJmNGM3YTUxYjFkNTc2NTNmZWI3MTg2YmVlZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmEzOGVlOWNjNzNjOWYxZjJjOGY4YzU2ZDAwYmQwMGRlNWIwNzM2OWYxMmUwODBhYmJkNzljOGM0Mzc1NmMxNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c9c20de374ec4e9ba1a12c4fdb6856a0",
+      "statement": "FastAPI 进程在导入时加载 backend/.env，并在存在 vendor/deepseek-harness-sdk 时把它放到 sys.path 前面；生成媒体挂到 /media，上传挂到 /uploads，磁盘目录都在仓库 storage 下。",
+      "evidence": [
+        {
+          "resource": "repo://backend/main.py#L254-L303",
+          "version": "repo-lines-v1:sha256:f1362708939cf23ec7cb2282de493decb3e1b39e8d776bd75a1b8cdee73b2bae:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4MjA5YTMyYjkwNDc3NDFhMmUyNTM3ZmQ4ODdhNDUzMTNkNDQ3ZjY0OWE1NGUxNDUzZTE3MDY3Njk4ODkxMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2Y2NhMWEyMzMwZTMzMTJhZTRmNjAzN2YzMTcyNDk3N2ViMzNmNGEzZGNhNDBlNTBhMTNlYTc5MGQ1MDdlZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQxYjE1MDVjZDE1MzRkYzZiNzY4ZmQ3Zjk3ZTU3Mjg1YTFjYWZhOThjMmFjODEzZDM4ZjExMmI5NzcyMGZiMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2NDQ5ZDlhYjNkZTE0ZjMzNzNlOWM5Njc4MjllYjM0OTk0ZjkwYTg0YTBkN2VkNjc4YmEyNDk3MzM0YjFlOGIifQ"
+        },
+        {
+          "resource": "repo://backend/main.py#L8-L30",
+          "version": "repo-lines-v1:sha256:c57762620a6d4c4fcf0f5c2186b1f60b4b075c2b66c69988309a6749330b9f88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxYjkwNjA4ZTZiZGE3M2UwMDI3NDY0YmNhMzU3MDQ3YzcyZmRlMjVhMDljNDhkMTkxMmY4ZDIzMzg4ODcxOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyMmQ1ZmZiZjE2ODliMzBhYjAxNDBhNzhjMWI0N2Y3MDEyZTEzNjM1ZTlkMmQwYmIzMGQyOTRlZDA5ZDk5OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2NDAyODNjMWQ3YTJlOTg1NjcwYTU2YmJiN2NlMTAzMmNkMGY3MThkNThmMjRmODM4NDFhYTRkYWMxMjA5MzgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_92d384203a9d4153a72d62facdced8fc",
+      "statement": "应用启动时校验 JWT 并初始化认证库，然后尝试准备 Bony Tools MCP 和 DeepSeek Harness；Harness 准备失败只记警告。随后启动调度器、可选桌面 sidecar 与 Figma 桥，并预热多 Agent 图。",
+      "evidence": [
+        {
+          "resource": "repo://backend/main.py#L311-L381",
+          "version": "repo-lines-v1:sha256:fa0d7e089ab5a585d7487478e67a006fde56d376350205554f92088d6d62ed45:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNDZhODEyYjBhNzNhMjQyMjBjMjFkOWMzOGEyODhhMGI0YTYzM2FkNzI0NzkzM2MwMmU4M2Q0MDc0ODBlMTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhMmM2YzE2NDZlNzIwNmU4ZWMzMzkwNWMyNTM1ZDc0ZDhjMjU2YWJhMjI1NTcxNDViY2IwMzc0MzU5MjkyNTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4MDIwZDc3MmM0NjA0Zjg1ZWY1MDg3ZDYzNmRjOWFjOTkyOTIzYTY0MjE5YjkzNWQxNTQ3MmUzOTE5OGQwNGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxODE0YjFiYjQwYzc2NzRkNzEzNjc5MThlYzY0NmQwYjIxYzljNmUzMDAxODRkMzExOGEwMDBmYjMzNWE0ZjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_86f8871afb784bd1a67e5e7f6c4e0612",
+      "statement": "当前 FastAPI 用 include_router 挂载的独立模块是认证、用户、知识库、客服、聊天平台桥和素材元数据，不包含 Claude Code、OpenClaw/lobster 或 Hermes 路由。",
+      "evidence": [
+        {
+          "resource": "repo://backend/main.py#L272-L290",
+          "version": "repo-lines-v1:sha256:515bb29764a689f1597586ac4b7150f5a1bde72f870e6f6aaa7afe2fdd5571aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZjlhOGJhYTc4ODQ1ODNmNDA1MjM1NWRhYWIzY2Q5M2Q3OWNhODI4ZmQwODI1YzFjMmMwZDJhOTI2ODVmZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjNDc1ZDYyMmViYTNjOTMwMDNkYmFmMjEzZTc3MTM5MzYwZGE0NTIzN2IxMGQ4NDY2OWMxN2Y5YzViMGM5NjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRlM2Q1OGUxY2ViOGEwNjdjYTk1MTRjZWM5ZTA1MDJiOTU2NDZkYjNiYjg2YWZlYTI0Mjg4NzRiMWQwNWE3NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5NjU2MWZhOTBjYjFlZGYzNTk1Y2EzZjg4MzlmYjczN2ZkMDI4NmNlMGI4YjM5YzY3ZjBiM2FmYzZiMjk5MzIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_df1175bfb0034468bd21848e75277029",
+      "statement": "gRPC 客户端默认连接 OCR localhost:50051、解析服务 localhost:50052 和目录服务 localhost:50053；服务不可用或 stub 缺失时对应 get_*_stub 返回 None，不让主进程退出。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/grpc_client.py#L17-L39",
+          "version": "repo-lines-v1:sha256:b0ffd4104b871f511cc25f02ce2248825c31ddad986af5dd5423403f563725b1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5NjU3ODg2MmU0ZmYwNTMxYjAxOTI3YjIxYTQ1NTdkMWI0ZmZlZTQxOTE2OTljYmYxOWE0NjI3OTBjOTNjYmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0M2RkYjM0YmU2NDQ4MTYzZmUxZDJlNTJiM2Q5M2I2ZDRhM2ZlOGEyNjcwOTM3ODZjZDc0MjEzZDViNzQ0NTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyNjkzZTNjYTE3ZTU1ODdmYjQwM2NjNzVkNTM3YzAwMTY3MGUyODlhMWZlMGE5Y2E1YmU2NmNhZTUzNmJmNWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkYmMyNTI3MDg5NDg2MWFlNjhjMzdkN2Y5MmU1NmY2YjVmMTIzNjgyMzVlYTQ5MTBiYjIzN2Q3YTdjYzMyMDMifQ"
+        },
+        {
+          "resource": "repo://backend/services/grpc_client.py#L82-L169",
+          "version": "repo-lines-v1:sha256:1d3ffc70f92ffcf589ee54237b6c07540eb8b825ff673b050a3379a2b62db95a:eyJzZWxlY3RlZExpbmVDb3VudCI6ODgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0ZWIzZmNiMmU1OGVhMGU0ZDczYWIxYzI0MThlMWFkNmIyN2NmNmEzYmE1ZmQxOTczNjk0YzIzNmRlYTI3MjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlN2M5NTdiY2I0NGZiNjczYzk4YjAwNTBhNzVkMzgwODJkYjgxZDkxOGRlMzEzYTNmMDdjMTIzNTMwNmQ3ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4ZjQ3NDg1MzQxM2U5Nzg1NDNmZTg3OGRmYzVhYjY2NWVmMGNmNmEzMmU4ZjM4NDgxNjUzY2M4NzE5Njc5ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_22596719ffef49bca8d9da88efc9b383",
+      "statement": "Rust backend_safety 在 PARSER_PORT（默认 50052）上同时提供文档解析、视频解析和工作流状态；Go backend_massive_concurrent 在 DIRECTORY_PORT（默认 50053）上同时提供目录检索和工作流调度。FastAPI 不在进程内启动它们。",
+      "evidence": [
+        {
+          "resource": "repo://backend_massive_concurrent/cmd/server/main.go#L18-L45",
+          "version": "repo-lines-v1:sha256:9b9a039b2a6a779231fb176a0a190e7ca9a615fdfd949df3ef71966916f6cb9b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxNWQ2NGY5NzFiMjRmNzAxZDM0Yzc3ZjEyNWFkOTNkNzBiN2I0MGEwMmMwMjM2YjA0NTM5M2UyNGJmNmI1ZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2NjQwZmFjNDhlNjIzZGM4ZjI1OWFkODdkZWZlN2UyNGY5MmU0YWU3NDZmYTlmMmEwMWI2MzMwYmJmNjkxMzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyMmEwNWY1ZTViZmE2ZWNhODUzMWRkMWUxNTVjMTcyNWNiZGU1NGUzNTFkMmNhZGYxYWRhOTliODI4MDY3ZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhZmNjNjQwNjMzNjEyNmMxNWViM2I3NzZlMTEwODg4YWI2NDAxMzE3ODAzYTExZjliNDk3MmEwOTE4MTNlYWEifQ"
+        },
+        {
+          "resource": "repo://backend_safety/src/main.rs#L23-L51",
+          "version": "repo-lines-v1:sha256:471f3eab898f3695ec877cb809debc7064eefcf25a43c4d8d602e0f6f26931de:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkMWE3M2FkMWQ0NmRjYmFlYzAwZDA2ODMxMDc4N2UyODg4NmRjOWM2MTdjODAwMWM3NzNlZTgwNDJiMGIyOWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNWQwZjExNjliODJhY2Q2OWYzZGUzYzNiMzlkNjM5MTE4MDZiOWNkYWY1ZTJkMzJmZTg2ZmVkN2YyNjhiM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwNWIzZDJmMDBiZjU2ZDg0ZjI3ZmU4OTE3NWIzZTczZTE2M2UyYjNkYjBjYzM0YWI2YTcwNjFkNjgzMGI2MGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5MGMyOWE1NGI2YTM1MDUzZTFkY2E0YjUxYWM0YTA2YTJmNjQ4NzZiNGJkMTAwMmY3OTZhYWZlMmZkOTk2NWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bc5a48b52c63414b99aafc934d738a02",
+      "statement": "能力、任务和审批的 HTTP 响应由 super_agent_api 组装；Computer Use 任务只有最近审批已通过时才能取出恢复载荷。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/super_agent_api.py#L16-L77",
+          "version": "repo-lines-v1:sha256:dd662c431f752c14c43f5b8c247a202cef85608d2f81959c4e07538622df060e:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjODk3NDQ5ZmQzMDY1ZjEzMDk0YTc0MmU3OGVjN2NiNzk2MTNiNTY2ODE2ZjVlM2RkMDllNDgyZTRjZjUzYzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NjFiMjEzMWIxZTQ1OGZmMTVhZDY2YmVhY2FjYzQyNzc2NmQzY2M2NzkzYjEzODE3OGRmNjE5Y2I4M2I0ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5MjhkZDJhN2U4MDc5OTgyNDU1OTAzMzU3NjNmOTQ0MTNlMzljMTU3YjA0NTlhMDQ3MjFlZGM1M2IwNmE5MmIifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

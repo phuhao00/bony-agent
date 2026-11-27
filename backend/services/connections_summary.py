@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from core.platform_capabilities import list_platform_profiles
-from services.hermes_runtime import build_hermes_health
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -97,21 +96,7 @@ def build_connections_summary(connector_manager: Any) -> Dict[str, Any]:
             }
         )
 
-    hermes_health = build_hermes_health()
     local_runtime = [
-        {
-            "id": "hermes_agent",
-            "name": "Hermes Agent",
-            "status": hermes_health.get("state", "unknown"),
-            "credential_state": "configured" if hermes_health.get("installed") else "missing",
-            "runtime_state": hermes_health.get("runtime_state", {"state": "unknown", "last_error": ""}),
-            "deep_link": "/hermes-agent",
-            "capabilities": hermes_health.get("capabilities", ["cli", "gateway", "mcp_serve"]),
-            "channel_count": 0,
-            "home_channel": None,
-            "model": hermes_health.get("model", ""),
-            "gateway_state": hermes_health.get("gateway_state", "unknown"),
-        },
         {
             "id": "computer_use",
             "name": "Computer Use / Playwright",

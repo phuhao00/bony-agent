@@ -298,28 +298,6 @@ export async function publishContent(args: {
     }
 }
 
-export async function runLobsterPipeline(args: {
-  trend_platforms?: string[];
-  publish_platforms?: string[];
-  limit?: number;
-}) {
-    try {
-        const res = await fetch(`${BACKEND_URL}/api/lobster/run`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                trend_platforms: args.trend_platforms || [],
-                publish_platforms: args.publish_platforms || [],
-                limit: args.limit || 3
-            }),
-        });
-        const data = await res.json();
-        return JSON.stringify(data);
-    } catch (error) {
-        return `Error running Lobster pipeline: ${error}`;
-    }
-}
-
 const DEFAULT_MCP_WEB_SERVER_ID = "mcp-preset-duckduckgo";
 
 function getMcpWebSearchServerId(): string {

@@ -72,11 +72,6 @@ export const ZH_FRONTEND_ROWS: ArchDetailRow[] = [
     detail: "浏览器 GUI 自动化：用户描述任务 → LLM 规划步骤 → Playwright 执行；POST /computer-use/run（及 /api/computer-use 代理）。",
   },
   {
-    label: "Hermes Agent",
-    path: "/hermes-agent",
-    detail: "Hermes 品牌独立 Agent 控制台页面（与主 Orchestrator 并存的多入口之一）。",
-  },
-  {
     label: "Lark CLI 助手",
     path: "/lark-cli",
     detail: "飞书/Lark 命令行能力的前端壳：流式调用 /api/lark-cli、/api/lark-cli/stream。",
@@ -115,11 +110,6 @@ export const ZH_FRONTEND_ROWS: ArchDetailRow[] = [
     label: "AI 资讯日报",
     path: "/ai-news",
     detail: "HF Models / GitHub AI / 𝕏 AI 热点聚合；支持海报与短视频生成；对接内部缓存与生成工具链。",
-  },
-  {
-    label: "OpenClaw / Lobster",
-    path: "/openclaw",
-    detail: "分布式流水线控制台：节点发现、配置、群聊、趋势同步；对接 /api/lobster/*。",
   },
   {
     label: "Capabilities（能力中心）",
@@ -271,11 +261,6 @@ export const ZH_API_ROWS: ArchDetailRow[] = [
       "GET/POST /api/mcp/servers、DELETE …/{server_id}、POST …/ping、GET …/tools — 外部 MCP 工具接入。",
   },
   {
-    label: "Lobster / OpenClaw API",
-    detail:
-      "GET/POST /api/lobster/config、GET /api/lobster/detect、POST /api/lobster/run、GET /api/lobster/status、GET/POST trending、POST chat、GET nodes、POST group-chat。",
-  },
-  {
     label: "Wiki 编译",
     detail:
       "POST /wiki/compile、GET /wiki/pages、GET /wiki/pages/{page_id}、POST /wiki/index/rebuild、GET /wiki/graph、GET /wiki/health — 本地 Markdown Wiki 编译、索引与健康检查。",
@@ -337,14 +322,6 @@ export const ZH_AGENT_ROWS: ArchDetailRow[] = [
   {
     label: "video_editor_agent.py",
     detail: "剪辑意图解析并与 remix/subtitle 等工具衔接。",
-  },
-  {
-    label: "lobster_bot.py",
-    detail: "OpenClaw 分布式节点上的任务编排与回调。",
-  },
-  {
-    label: "architect.py",
-    detail: "仓库/模块级架构问答与规范建议（对接 project-architect skill）。",
   },
   {
     label: "general_agent.py",
@@ -485,10 +462,6 @@ export const ZH_TOOL_ROWS: ArchDetailRow[] = [
   {
     label: "publisher_tools.py · reach_tools.py",
     detail: "单平台/全平台发布与触达辅助（标题、标签、定时字段）。",
-  },
-  {
-    label: "lobster_tools.py",
-    detail: "Lobster 网络 discovered nodes、流水线 RPC 封装。",
   },
   {
     label: "rag_tools.py · memory_tools.py",
@@ -747,11 +720,6 @@ export const EN_FRONTEND_ROWS: ArchDetailRow[] = [
     detail: "Natural-language browser automation: planned steps → Playwright; POST /computer-use/run.",
   },
   {
-    label: "Hermes Agent",
-    path: "/hermes-agent",
-    detail: "Standalone Hermes console alongside the main orchestrator entry.",
-  },
-  {
     label: "Lark CLI",
     path: "/lark-cli",
     detail: "Feishu/Lark CLI shell with streaming /api/lark-cli and /api/lark-cli/stream.",
@@ -790,11 +758,6 @@ export const EN_FRONTEND_ROWS: ArchDetailRow[] = [
     label: "AI News",
     path: "/ai-news",
     detail: "HF Models / GitHub AI / 𝕏 AI trending aggregator; poster and video generation; internal cache + generation toolchain.",
-  },
-  {
-    label: "OpenClaw / Lobster",
-    path: "/openclaw",
-    detail: "Distributed pipeline UI: detect, config, group chat, trending—/api/lobster/*.",
   },
   {
     label: "Capabilities",
@@ -930,10 +893,6 @@ export const EN_API_ROWS: ArchDetailRow[] = [
     detail: "CRUD /api/mcp/servers*; ping; list tools.",
   },
   {
-    label: "Lobster",
-    detail: "GET/POST /api/lobster/config; detect; run; status; trending; chat; nodes; group-chat.",
-  },
-  {
     label: "Wiki",
     detail: "POST /wiki/compile; GET /wiki/pages, /wiki/pages/{page_id}; POST /wiki/index/rebuild; GET /wiki/graph, /wiki/health — markdown wiki compiler.",
   },
@@ -991,14 +950,6 @@ export const EN_AGENT_ROWS: ArchDetailRow[] = [
   {
     label: "video_editor_agent.py",
     detail: "Editing intent → remix/subtitle tools.",
-  },
-  {
-    label: "lobster_bot.py",
-    detail: "OpenClaw distributed workers orchestration.",
-  },
-  {
-    label: "architect.py",
-    detail: "Repo/architecture Q&A (project-architect skill).",
   },
   {
     label: "general_agent.py",
@@ -1137,10 +1088,6 @@ export const EN_TOOL_ROWS: ArchDetailRow[] = [
   {
     label: "publisher_tools · reach_tools",
     detail: "Connector-facing publish and reach helpers.",
-  },
-  {
-    label: "lobster_tools.py",
-    detail: "Lobster network RPC helpers.",
   },
   {
     label: "rag_tools · memory_tools",

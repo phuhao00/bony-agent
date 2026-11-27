@@ -46,7 +46,6 @@ export const WORKFLOW_NODE_TYPES = {
   agent_video_editor: AgentNode,
   agent_planning: AgentNode,
   agent_long_video: AgentNode,
-  agent_architect: AgentNode,
   // Tools
   tool_image: ToolNode,
   tool_video: ToolNode,

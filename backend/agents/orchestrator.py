@@ -9,6 +9,7 @@ Supervisor 编排器 (Multi-Agent Orchestrator)
 """
 
 import asyncio
+import hashlib
 import json
 import operator
 import time
@@ -54,6 +55,7 @@ class MultiAgentState(TypedDict, total=False):
     preferences: dict
     knowledge_scope: dict
     workspace_context: dict
+    route_input: str
     thread_id: str
     media_url: str
     use_publish_pipeline: bool
@@ -176,7 +178,7 @@ async def _llm_supervisor_decision(
     last_content: str,
 ) -> Optional[dict]:
     try:
-        from core.llm_provider import get_chat_llm
+        from core.dsh_chat_model import build_dsh_chat_model
 
         options = ", ".join(sorted(available_agents))
         prompt = f"""
@@ -203,7 +205,8 @@ async def _llm_supervisor_decision(
 最近输出摘要：{last_content[:1800]}
 """.strip()
 
-        llm = get_chat_llm(temperature=0.0)
+        # 只决定下一个 Agent 或结束：DshChatModel 一次性补全（sdk-minimal），不走 ChatOpenAI，不带工具。
+        llm = build_dsh_chat_model(temperature=0.0)
         response = await asyncio.wait_for(llm.ainvoke(prompt), timeout=15.0)
         content = getattr(response, "content", response)
         if isinstance(content, list):
@@ -251,7 +254,8 @@ def _build_supervisor_node(router: IntentRouter, available_agents: List[str]):
     async def supervisor(state: MultiAgentState) -> dict:
         completed = state.get("completed_agents", [])
         messages = state.get("messages", [])
-        user_text = _extract_user_text(messages)
+        # 路由只看用户原话。工作区说明可以留给执行中的 Agent，不能参与打分。
+        user_text = str(state.get("route_input") or "").strip() or _extract_user_text(messages)
         logger.info(
             "[supervisor] enter | completed=%s msg_count=%d user_text=%.60r",
             completed, len(messages), user_text[:60],
@@ -315,8 +319,8 @@ def _build_supervisor_node(router: IntentRouter, available_agents: List[str]):
         # Fast-finish: single-step agents that never need a follow-up
         _SINGLE_FINISH_AGENTS = {
             "media_agent", "video_editor_agent", "opencut_agent", "long_video_agent",
-            "reviewer_agent", "architect_agent", "code_analyst_agent", "system_assistant",
-            "programmer_agent", "creative_agent", "copywriter_agent",
+            "reviewer_agent",
+            "creative_agent", "copywriter_agent",
             "script_writer_agent",
         }
         if len(completed) == 1 and last_agent in _SINGLE_FINISH_AGENTS:
@@ -375,12 +379,23 @@ def build_multi_agent_graph(api_key: str = ""):
 
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     outputs_dir = os.path.join(project_root, "storage", "outputs")
-    cache_key = f"{api_key or '__default__'}::{get_provider_id()}::{get_current_model()}"
+    key_digest = hashlib.sha256((api_key or "").encode()).hexdigest()[:16]
+    from core.dsh_runtime import ai_runtime
+
+    cache_key = f"{key_digest}::{get_provider_id()}::{get_current_model()}::{ai_runtime()}"
     if cache_key in _GRAPH_CACHE:
-        logger.info("⚡ [graph_cache] HIT key=%.8s", cache_key)
+        logger.info(
+            "⚡ [graph_cache] HIT provider=%s model=%s",
+            get_provider_id(),
+            get_current_model(),
+        )
         return _GRAPH_CACHE[cache_key]
 
-    logger.info("🔧 [graph_cache] MISS — building graph key=%.8s", cache_key)
+    logger.info(
+        "🔧 [graph_cache] MISS — building graph provider=%s model=%s",
+        get_provider_id(),
+        get_current_model(),
+    )
     t0 = time.monotonic()
     registry = AgentRegistry()
     all_ids = registry.agent_ids
@@ -444,6 +459,7 @@ async def stream_multi_agent(
     workspace_context: Optional[dict] = None,
     thread_id: str = "",
     use_publish_pipeline: bool = False,
+    route_input: str = "",
 ) -> AsyncIterator[dict]:
     """流式输出多 Agent 协作事件，供 SSE 使用。"""
     logger.info("[stream] start | input_len=%d publish_pipeline=%s", len(user_input), use_publish_pipeline)
@@ -464,6 +480,7 @@ async def stream_multi_agent(
         "preferences": prefs,
         "knowledge_scope": scope,
         "workspace_context": workspace_context or {},
+        "route_input": route_input or "",
         "thread_id": thread_id,
         "media_url": "",
         "use_publish_pipeline": use_publish_pipeline,
@@ -594,6 +611,7 @@ async def invoke_multi_agent(
     workspace_context: Optional[dict] = None,
     thread_id: str = "",
     use_publish_pipeline: bool = False,
+    route_input: str = "",
 ) -> dict:
     graph = build_multi_agent_graph(api_key)
 
@@ -611,6 +629,7 @@ async def invoke_multi_agent(
         "preferences": prefs,
         "knowledge_scope": scope,
         "workspace_context": workspace_context or {},
+        "route_input": route_input or "",
         "thread_id": thread_id,
         "media_url": "",
         "use_publish_pipeline": use_publish_pipeline,

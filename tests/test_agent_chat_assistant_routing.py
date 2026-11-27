@@ -15,54 +15,65 @@ from core.assistant_catalog import get_by_agent_id, list_assistants
 def test_assistant_catalog_contains_main_chat_targets():
     assistants = list_assistants()
     agent_ids = {item["agent_id"] for item in assistants}
-    assert "product_manager_agent" in agent_ids
-    assert "legal_agent" in agent_ids
-    assert "game_art_agent" in agent_ids
     assert "image_edit_agent" in agent_ids
-    assert "desktop_operator_agent" in agent_ids
+    assert "image_sr_agent" in agent_ids
+    assert "short_drama_agent" in agent_ids
+    assert "podcast_agent" in agent_ids
+    assert "music_agent" in agent_ids
+    removed = {
+        "product_manager_agent",
+        "legal_agent",
+        "game_art_agent",
+        "desktop_operator_agent",
+        "system_assistant",
+        "programmer_agent",
+        "code_analyst_agent",
+    }
+    assert agent_ids.isdisjoint(removed)
 
 
 def test_forced_agent_id_prefers_chat_graph():
-    req = ChatRequest(input="帮我审一下合同", agent_id="legal_agent")
+    req = ChatRequest(input="帮我把水印去掉", agent_id="image_edit_agent")
     route = select_graph(req)
     assert route.graph_id == "chat"
-    assert route.agent_id == "legal_agent"
+    assert route.agent_id == "image_edit_agent"
     assert route.reason == "forced_agent_id"
 
 
 def test_catalog_keyword_routes_to_specialist_chat_graph():
-    req = ChatRequest(input="帮我做一个手游 UI 视觉风格指南")
+    req = ChatRequest(input="帮我把这张图片的水印去掉")
     route = select_graph(req)
     assert route.graph_id == "chat"
-    assert route.agent_id == "game_art_agent"
+    assert route.agent_id == "image_edit_agent"
     assert route.reason.startswith("assistant_intent_resolver:")
 
 
-def test_mod_game_market_routes_to_product_manager():
-    req = ChatRequest(input="帮我分析下mod游戏市场")
-    route = select_graph(req)
-    assert route.graph_id == "chat"
-    assert route.agent_id == "product_manager_agent"
-    assert route.reason.startswith("assistant_intent_resolver:")
-
-
-def test_smart_resolver_does_not_treat_mod_market_as_code():
+def test_market_talk_does_not_route_to_removed_agents():
     candidate = resolve_assistant_intent("帮我分析下mod游戏市场")
-    assert candidate is not None
-    assert candidate.agent_id == "product_manager_agent"
-    assert candidate.confidence >= 0.8
+    assert candidate is None or candidate.agent_id not in {
+        "product_manager_agent",
+        "game_art_agent",
+        "game_design_agent",
+        "code_analyst_agent",
+    }
 
 
-def test_smart_resolver_routes_actual_code_analysis_to_code_agent():
+def test_smart_resolver_does_not_send_code_talk_to_product_or_code_agents():
     candidate = resolve_assistant_intent("帮我分析下这段代码的调用关系和 bug 风险")
-    assert candidate is not None
-    assert candidate.agent_id == "code_analyst_agent"
+    assert candidate is None or candidate.agent_id not in {
+        "code_analyst_agent",
+        "architect_agent",
+        "programmer_agent",
+        "product_manager_agent",
+    }
 
 
-def test_smart_resolver_routes_legal_contract_review():
-    candidate = resolve_assistant_intent("帮我审一下这段劳动合同条款有没有风险")
-    assert candidate is not None
-    assert candidate.agent_id == "legal_agent"
+def test_weather_utterance_routes_to_creative_agent():
+    from agents.router import IntentRouter
+
+    result = IntentRouter()._keyword_route("今天天气怎么样")
+    assert result is not None
+    assert result.agent_id == "creative_agent"
 
 
 def test_image_edit_request_routes_to_image_edit_agent():
@@ -79,17 +90,33 @@ def test_smart_resolver_routes_reference_image_edit():
     assert candidate.agent_id == "image_edit_agent"
 
 
-def test_high_risk_assistant_metadata_requires_approval():
-    programmer = get_by_agent_id("programmer_agent")
-    desktop = get_by_agent_id("desktop_operator_agent")
-    assert programmer is not None and programmer.requires_approval
-    assert desktop is not None and desktop.requires_approval
+def test_workspace_context_does_not_ask_to_analyze_codebase():
+    text = augment_input_with_workspace(
+        "今天天气怎么样",
+        {
+            "root": "/repo",
+            "branch": "main",
+            "attached_files": ["web/app/page.tsx"],
+        },
+    )
+    assert text == "今天天气怎么样"
+    for banned in (
+        "search_code_symbols",
+        "search_code_text",
+        "read_workspace_file",
+        "分析代码库",
+        "工作区根目录",
+        "当前分支",
+        "请优先分析",
+    ):
+        assert banned not in text
 
 
-def test_workspace_context_preserves_attachments():
+def test_workspace_context_preserves_media_attachments_only():
     ctx = WorkspaceContext.from_raw(
         {
             "root": "/repo",
+            "branch": "main",
             "attached_files": ["web/app/page.tsx"],
             "attachments": [{"name": "brief.png", "type": "image/png", "size": 12}],
             "source_message_id": "user-1",
@@ -98,6 +125,9 @@ def test_workspace_context_preserves_attachments():
     state = ctx.to_state_dict()
     assert state["attachments"][0]["name"] == "brief.png"
     text = augment_input_with_workspace("请分析", state)
-    assert "web/app/page.tsx" in text
     assert "brief.png" in text
+    assert "web/app/page.tsx" not in text
+    assert "工作区根目录" not in text
+    assert "当前分支" not in text
+    assert text.endswith("请分析")
 

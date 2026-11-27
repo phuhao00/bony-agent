@@ -67,7 +67,6 @@ def _register_executors():
         "agent_video_editor": _make_agent_executor("video_editor_agent"),
         "agent_planning": _make_agent_executor("creative_agent"),
         "agent_long_video": _make_agent_executor("long_video_agent"),
-        "agent_architect": _make_agent_executor("architect_agent"),
         # ── 工具 ──────────────────────────────────────────────────
         "tool_image": _make_tool_executor(_try_import("tools.image_tools", "generate_image")),
         "tool_video": _make_tool_executor(_try_import("tools.video_tools", "generate_video")),

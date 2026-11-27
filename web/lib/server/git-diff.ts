@@ -113,7 +113,7 @@ export function heuristicCommitMessage(ctx: GitDiffContext, hint?: string): stri
 
   const hasFix = files.some((f) => /fix|bug|error/i.test(f)) || /fix|bug/i.test(ctx.diff);
   const hasFeat = files.some((f) =>
-    /claude-code|feat|add|new/i.test(f),
+    /feat|add|new/i.test(f),
   );
   const verb = hasFix ? "fix" : hasFeat ? "feat" : "chore";
 

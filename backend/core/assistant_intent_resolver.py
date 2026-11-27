@@ -17,9 +17,6 @@ class AssistantIntentCandidate:
     signals: tuple[str, ...] = field(default_factory=tuple)
 
 
-INTERNAL_SPECIALIST_AGENT_IDS = ("code_analyst_agent",)
-
-
 def _contains_any(text: str, terms: Iterable[str]) -> bool:
     return any(term.lower() in text for term in terms)
 
@@ -33,15 +30,6 @@ MARKET_TERMS = (
     "玩家", "需求", "增长", "赛道", "变现", "画像", "market", "industry",
 )
 ANALYSIS_TERMS = ("分析", "研究", "调研", "洞察", "评估", "梳理", "scan", "research", "analyze")
-CODE_TERMS = (
-    "代码", "源码", "函数", "类", "接口", "调用", "bug", "报错", "堆栈", "仓库",
-    "实现", "重构", "测试", "lint", "typescript", "python", "api", "组件",
-    "code", "repository", "stack trace", "module",
-)
-DEVOPS_TERMS = (
-    "redis", "mysql", "mongodb", "etcd", "consul", "nsq", "ssh", "git ssh",
-    "pytest", "devops", "中间件", "基础设施", "部署", "环境变量",
-)
 GAME_TERMS = ("游戏", "手游", "端游", "独立游戏", "steam", "mod", "玩家", "game")
 VISUAL_TERMS = ("美术", "视觉", "角色", "场景", "原画", "概念图", "ui", "moodboard", "画风")
 IMAGE_EDIT_TERMS = (
@@ -85,62 +73,7 @@ def _rule_score(text: str, agent_id: str) -> tuple[float, list[str]]:
     signals: list[str] = []
     score = 0.0
 
-    has_market = _contains_any(text, MARKET_TERMS)
-    has_analysis = _contains_any(text, ANALYSIS_TERMS)
-    has_code = _contains_any(text, CODE_TERMS)
-    has_devops = _contains_any(text, DEVOPS_TERMS)
-    has_game = _contains_any(text, GAME_TERMS)
-    has_visual = _contains_any(text, VISUAL_TERMS)
-    has_game_design = _contains_any(text, GAME_DESIGN_TERMS)
-
-    if agent_id == "product_manager_agent":
-        if has_market:
-            score += 4.0
-            signals.append("domain:market")
-        if has_analysis:
-            score += 2.0
-            signals.append("action:analysis")
-        if has_game and has_market:
-            score += 3.5
-            signals.append("domain:game_market")
-        if "mod" in text and has_market:
-            score += 3.0
-            signals.append("object:mod_market")
-
-    elif agent_id == "code_analyst_agent":
-        if has_code and has_analysis:
-            score += 6.0
-            signals.append("domain:code_analysis")
-        elif has_code:
-            score += 3.0
-            signals.append("domain:code")
-        if has_market and not has_code:
-            score -= 6.0
-            signals.append("negative:market_not_code")
-        if "mod" in text and has_market and not has_code:
-            score -= 4.0
-            signals.append("negative:mod_as_market")
-
-    elif agent_id == "programmer_agent":
-        if has_devops:
-            score += 5.0
-            signals.append("domain:devops")
-        if has_code and _contains_any(text, ("实现", "修复", "跑测试", "部署", "配置")):
-            score += 3.0
-            signals.append("action:developer_task")
-        if has_market and not has_devops:
-            score -= 4.0
-            signals.append("negative:market_not_devops")
-
-    elif agent_id == "game_art_agent":
-        if has_game and has_visual:
-            score += 6.0
-            signals.append("domain:game_visual")
-        elif has_visual:
-            score += 3.0
-            signals.append("domain:visual")
-
-    elif agent_id == "image_edit_agent":
+    if agent_id == "image_edit_agent":
         if _contains_any(text, IMAGE_EDIT_TERMS):
             score += 7.0
             signals.append("domain:image_edit")
@@ -154,38 +87,6 @@ def _rule_score(text: str, agent_id: str) -> tuple[float, list[str]]:
         if _contains_any(text, _IMAGE_GENERATION_SIGNALS) and not _contains_any(text, IMAGE_EDIT_TERMS):
             score -= 6.0
             signals.append("negative:generation_without_edit")
-
-    elif agent_id == "game_design_agent":
-        if has_game_design:
-            score += 5.5
-            signals.append("domain:game_design")
-        if has_game and _contains_any(text, ("玩法", "系统", "关卡", "数值")):
-            score += 3.0
-            signals.append("domain:gameplay")
-
-    elif agent_id == "legal_agent" and _contains_any(text, LEGAL_TERMS):
-        score += 6.0
-        signals.append("domain:legal")
-
-    elif agent_id == "ad_campaign_agent" and _contains_any(text, AD_TERMS):
-        score += 6.0
-        signals.append("domain:ad_campaign")
-
-    elif agent_id == "business_partnership_agent" and _contains_any(text, PARTNERSHIP_TERMS):
-        score += 6.0
-        signals.append("domain:partnership")
-
-    elif agent_id == "procurement_agent" and _contains_any(text, PROCUREMENT_TERMS):
-        score += 6.0
-        signals.append("domain:procurement")
-
-    elif agent_id == "desktop_operator_agent" and _contains_any(text, DESKTOP_TERMS):
-        score += 6.0
-        signals.append("domain:desktop")
-
-    elif agent_id == "system_assistant" and _contains_any(text, SYSTEM_TERMS):
-        score += 6.0
-        signals.append("domain:system")
 
     elif agent_id == "short_drama_agent" and _contains_any(text, SHORT_DRAMA_TERMS):
         score += 6.0
@@ -220,7 +121,7 @@ def resolve_assistant_intent(
         return None
 
     candidates: list[AssistantIntentCandidate] = []
-    agent_ids = [entry.agent_id for entry in ASSISTANT_CATALOG] + list(INTERNAL_SPECIALIST_AGENT_IDS)
+    agent_ids = [entry.agent_id for entry in ASSISTANT_CATALOG]
     for agent_id in agent_ids:
         if available_agent_ids is not None and agent_id not in available_agent_ids:
             continue

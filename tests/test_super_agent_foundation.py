@@ -2418,13 +2418,21 @@ class TestDesktopOperator(unittest.TestCase):
         self.assertTrue(policy.get("app_automation"))
         self.assertEqual(policy.get("app_id"), "blender")
 
-    def test_router_desktop_operator(self):
+    def test_router_does_not_send_desktop_phrase_to_removed_agents(self):
         from agents.router import IntentRouter
 
-        router = IntentRouter(available_agent_ids=["desktop_operator_agent", "creative_agent"])
+        router = IntentRouter(available_agent_ids=["creative_agent", "media_agent"])
         result = router._keyword_route("用 Blender 批量渲染这个场景")
-        self.assertIsNotNone(result)
-        self.assertEqual(result.agent_id, "desktop_operator_agent")
+        if result is not None:
+            self.assertNotIn(
+                result.agent_id,
+                {
+                    "desktop_operator_agent",
+                    "creative_desktop_agent",
+                    "system_assistant",
+                    "product_manager_agent",
+                },
+            )
 
     def test_os_script_policy_blocks_shell(self):
         from core.os_script_policy import validate_os_script

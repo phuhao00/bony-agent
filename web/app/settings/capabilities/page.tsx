@@ -45,7 +45,7 @@ const PROVIDER_META: Record<
     icon: "🧠",
     color: "from-blue-500 to-indigo-600",
     site: "https://open.bigmodel.cn/",
-    desc: "GLM-4.7 · Agentic 编码增强 · CogView · CogVideoX",
+    desc: "GLM-5.3 · 文本对话 · ZHIPUAI_API_KEY",
   },
   google: {
     icon: "🌐",
@@ -57,13 +57,13 @@ const PROVIDER_META: Record<
     icon: "🔮",
     color: "from-purple-500 to-violet-600",
     site: "https://platform.deepseek.com/",
-    desc: "DeepSeek V3.2 · R1 推理 · Agents 优先 · 高性价比",
+    desc: "deepseek-flash · deepseek-v4-pro · DEEPSEEK_API_KEY",
   },
   bytedance: {
     icon: "🔥",
     color: "from-orange-500 to-red-500",
-    site: "https://console.volcengine.com/",
-    desc: "Doubao-Seed-1.6 · 多模态深度思考 · 极致速度",
+    site: "https://console.volcengine.com/ark",
+    desc: "豆包 Seed 2.1 · 火山方舟 · ARK_API_KEY 或 BYTEDANCE_API_KEY",
   },
   jimeng: {
     icon: "🎨",
@@ -75,7 +75,7 @@ const PROVIDER_META: Record<
     icon: "☁️",
     color: "from-sky-500 to-blue-600",
     site: "https://dashscope.console.aliyun.com/",
-    desc: "通义千问 · DashScope 兼容 OpenAI 接口 · ALIBABA_API_KEY 或 DASHSCOPE_API_KEY（sk-）",
+    desc: "通义千问 qwen3.7-plus / qwen4-max · DashScope · ALIBABA_API_KEY 或 DASHSCOPE_API_KEY",
   },
   openai: {
     icon: "⚡",
@@ -87,7 +87,25 @@ const PROVIDER_META: Record<
     icon: "🔗",
     color: "from-pink-500 to-rose-600",
     site: "https://openrouter.ai/",
-    desc: "OpenRouter · 聚合模型 · Gemini V2/Claude 3.5/GPT-4",
+    desc: "OpenRouter · 当前热门对话模型 · OPENROUTER_API_KEY",
+  },
+  kuaishou: {
+    icon: "⚡",
+    color: "from-amber-500 to-orange-600",
+    site: "https://console.streamlake.com/wanqing/",
+    desc: "快手万擎 KAT 文本对话 · 不是可灵视频 · KUAISHOU_API_KEY",
+  },
+  minimax: {
+    icon: "Ⓜ️",
+    color: "from-violet-500 to-fuchsia-600",
+    site: "https://platform.minimaxi.com/",
+    desc: "MiniMax-M3.1-Flash · OpenAI 兼容 · MINIMAX_API_KEY",
+  },
+  freellm: {
+    icon: "🆓",
+    color: "from-emerald-500 to-teal-600",
+    site: "https://github.com/tashfeenahmed/freellmapi",
+    desc: "FreeLLMAPI · 本机免费转发 /v1 · 无需登录 · qwen3.8-27b · FREELLM_API_KEY",
   },
 };
 
@@ -604,9 +622,24 @@ export default function SettingsPage() {
                             sub: "DEEPSEEK_API_KEY",
                           },
                           {
+                            id: "bytedance",
+                            label: "字节豆包",
+                            sub: "ARK 或 BYTEDANCE",
+                          },
+                          {
+                            id: "kuaishou",
+                            label: "快手万擎",
+                            sub: "KUAISHOU_API_KEY",
+                          },
+                          {
                             id: "openrouter",
                             label: "OpenRouter",
                             sub: "OPENROUTER_API_KEY",
+                          },
+                          {
+                            id: "minimax",
+                            label: "MiniMax",
+                            sub: "MINIMAX_API_KEY",
                           },
                         ] as const
                       ).map((chip) => {

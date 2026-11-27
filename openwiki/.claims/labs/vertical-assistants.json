@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:bb8082c696bb92b72147794c67ae0bc0ad418747b15dacc48defc65134ac1868",
+  "claims": [
+    {
+      "id": "claim_aee7cb5b4cc145c28b66c35af59bd3da",
+      "statement": "助手目录同时登记并给出 Labs 深链的垂直 Agent 包括产品、法务、广告、商务、采购、游戏美术、游戏策划、程序员、系统助手和桌面操作员；目录中没有 Claude Code、OpenClaw 或 Hermes。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/assistant_catalog.py#L29-L253",
+          "version": "repo-lines-v1:sha256:b7b4a1edbf111d714a6691126186d2efec8a68fad139f8b8ce7d5cc8ba2efd5e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjI1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2MDc2YzQzMTM5YmJhZmI1NDc1ZGVlM2I3Y2QzYTNiNjQ0MTc1ODM5NmY2ZDAwYTk4ZTU1MTQyZTI3ODg2ZjkzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3MDJjNDE0YjU0Y2Y4NmRmYjRmOTBkZmU3ZDdiZGJmYTY2NmI3ZGRkZDMyZjEyODZmMjMwYTViNTMyNDE4MThhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0OWFiYTc5NjgzODMyOTRmOGY4ZWQyNmY1ZDQ4Y2NlNGYzNWViMWI2ODA0YTc1YWQ1NDMzYWRjM2FiYWJmNTVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhOThiMDYzZDliNDdlNjUzNzk2MjU1NzJjY2UxOTc2NjlkNTc2N2UxMmMxOGJlMDc1NjUyYjhjZDk4MWNlOGQ1In0"
+        },
+        {
+          "resource": "repo://web/app/labs/page.tsx#L13-L47",
+          "version": "repo-lines-v1:sha256:3d66d1948e2c16df8f6683c42399ae92b31186468b9cf949c32f00e264ed8239:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwNWU1Mzc1MzFlMmY4ZmUxYjJlNjY1Zjc3ODY2ZjdjYmI4OTZlNWRlNjBkNGMzNjUwYmQ3NzBiYWM0YzBmODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0ZjZmNWJmNTJjNTA1ZmRhYzZkNDQyOTFkY2I3ZTNmNjAxMjBhNjgxYWI0NmY0OTE2NGMwNTIxOWE3MDc5ZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YjY1NGQyY2NmYTFkYzFiMWNhNzg2MjdlMDgzMWM0OWI4MjI2YTA4ODIxMjhmYzdkNmM4YzViYTBkZDA5MWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_76838a1543cf46e0b2fe107953062784",
+      "statement": "客服出现在 Labs 页面，但不在助手目录和多 Agent 注册表中。它由 stream_customer_service_chat 先写会话再检索工作区知识，然后用 get_chat_llm 流式回答。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/customer_service_engine.py#L92-L122",
+          "version": "repo-lines-v1:sha256:8ce169cbf93241dcbb6f18a1f4499e489f4fb1e4c59e83180768b5127759f4f8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1OWEwZDZmNjVhZjBjNGVlYmJlNzIxM2IxMDhkNjUxNjk5NWFjNDRmNjI2YTEzMzk4ZjBiZjYwYjQxMmNkZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwOWU2MjAxZTNhN2JjMDJmYTYwYjlmNTA3NTEwYTgxNmY4MWFkMmFjMWI5Mzk5NTk1NGI2MTdmMGY2MTA2ZGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5ZDAwNWI2NzQxMjA3ZWI2YzNjOGJmNGU4MzNiYzgzMjFmNDg0MDYzMGQyNzVjNzQ2MjA4NGQ1ZDliYjUzZmQifQ"
+        },
+        {
+          "resource": "repo://web/app/labs/page.tsx#L16-L18",
+          "version": "repo-lines-v1:sha256:01509814a7708c4cb4562215cb8c06447d6308f60479a2cc97d733164a7100f0:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTk5MTk0ZWYzZmNkZjg5ODM1ODIwYzczNzAyMmRmZWM0MGI0OWQ0NmI4YTA2ZDE0OTRhZDI3NjQyZmE3Y2E5NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDllZGE0NzIzOWNmNzZiZThkNGQxZWRlNGZhNTcyN2FkOTM4NmQ1NjY0ZTU0ZWRiMDcwZTA3MTllNTE1ZTRlYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2I1ZTdlMTRhNWZiYjA0YTc2MzBiOWVmZTkyZWE1NTUzMDg2NzQxM2MyNWM0ZjdiYTJjM2ExYTc0MDBiYTEwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDE1M2RkOTIwZmE3MDJmZDU1NmM3YzU2NTZiMmViNzk0Mjk2ODBlNjQyMmNmYWVjNTQxYjg2MjBhMDM4ZmU3NCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_21c87058b23e4d379c4d370fce17ceb7",
+      "statement": "目录关键词通过 iter_keyword_rules 进入意图路由；GET /agent/assistant-catalog 返回完整目录。程序员、系统助手和桌面操作员在目录中标记为高风险且需要审批。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/assistant_catalog.py#L206-L264",
+          "version": "repo-lines-v1:sha256:0f2b9adab9d19dc89264cd7546a958bbee688ed863d74b7b421f4a77b656d480:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiMGZiYmU2Mjg2M2QxZjIzNGE1YjYzOTE4NWFlNzcwYjM5ZWI3ZWVhMWZhNmFmZDEyMDI2NjIxMjg4ZjBjZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhN2U3ZmMzZDY4NThkYTdkZGExNDMxNTA1NzQ5M2FkMjY0YmU2ZjIwZWNjZDBkMmI3NmRmZWY1YmRiZDdlMjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0YTkzNDhmNTgwMjZlNzA5YTliMGNiZGIzZmVlYTAyOTFmOWMyMjRlOTYxZTMxOTdlODA2M2FhM2MzNjFiMGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwYmQyZjU3Y2NjODdjNDhkOGI4ZjM2OThmNWVkNGM4NDU3MmJiNmNlNjhkNjZkZTM0NzQ0ODNjOWM0OTRjY2YifQ"
+        },
+        {
+          "resource": "repo://backend/main.py#L1815-L1819",
+          "version": "repo-lines-v1:sha256:a275b2604248082e6aeb0339d1a32080e4650e206a849ffb15e59e50bd2c3b63:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2RjNzhlZTYzYTdlNGY5NmUyY2JhMDU5YmVkZGI5MjYxNjIyZjZhMjJjZDg3N2RiMmVlZWExNTcwNTAwNjQyNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmNkZWMzZTZiNzgzN2NkMDlhY2RmOTM4M2NhNzRjNzY2NGEyZDU1ZGYyN2I0NGEzZTE2ZjUxZTY3NGM3YmIzZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjUzNDY1NDU2MzE1NDYzYTg3Nzc5NDAyM2E2NWUyODVhYzRjOGVlY2I0NmJmZGNlZmM1MGUxMjliZThjYjJkNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmFkNGQyNzc2ZjViZDc2ZDUwNTNjYjJlOTA3OThmYWRhZDc5NjQ3NmZhYjE5ZmM1NGVmNWU3MzI1MzRjMjE3YyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_d596ef3ec5ce4c55b11d630aa3cb4b71",
+      "statement": "产品经理 Agent 关闭记忆、打开 RAG，并把 recipe 工具和 skill 工具装进 BaseAgent；结构化任务由 run_product_manager_recipe 执行。",
+      "evidence": [
+        {
+          "resource": "repo://backend/agents/product_manager_agent.py#L76-L89",
+          "version": "repo-lines-v1:sha256:1895b628cd12909d8efd0f9164dc5234bf6b5e3db8a41fe7167f08785fa903ff:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2OTQxMTUxNzczNmQ0N2UzOTJjYzg0MzJlYzdmZWY5ZTdiNTA4OTFlMjNjNWUzMTRiMDRlYjY3Y2NkZGEzN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmNDQ5ODIzYmRmOTY1YmI3NGZhN2JkNTdjZTM5MGM1ZWE2OTRkYjkwNzNlM2NjYzU0YmQyOGI4YTk0NWU1YzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0MDI5ZGM3OTRjMjk0MjE3OGE1MjAzNzE0OTJkMjg1MjM0ZmQ4NTRlYTMwZWEzYWM2NzZlZGYzNDEyNTY1MjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0YmZhODM2OWE5MGQzYjgwOTY5OTJkMDJhNWNiY2ExZDBiMDhlYzg0ZTkzMWJlY2FjZTkzOTVmMjMyNmQ1OTQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

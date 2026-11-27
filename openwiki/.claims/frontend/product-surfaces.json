@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0243a74345fee36e81eeb4a9438f7fb670815a7ec2343281c6be25e4cd607f85",
+  "claims": [
+    {
+      "id": "claim_2aedee8af74746d29a2f18c1d1579ab4",
+      "statement": "侧栏顶层是对话、伙伴、工作台、Labs 和工作流；Labs 卡片是客服与各专业助手、Computer Use、系统助手、桌面操作、程序员和 Lark CLI。这些链接不包含 Claude Code、OpenClaw 或 Hermes。",
+      "evidence": [
+        {
+          "resource": "repo://web/app/components/Sidebar.tsx#L119-L184",
+          "version": "repo-lines-v1:sha256:ed2b599c2917590a1381be129c89379a986689828d80b9b093acf801c527fd3a:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkOGRmNTgxNDVhZTI0YzcyZTlkOGIzNmI2MWUzNDMwMWFhMTA5YzJhMTFlMjc3ZmQ3Yzk5YjE2Zjk5NGJlZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjMGY5MDliYmNkMmZmNGE0ZmMzYzkxNDcwMTdhOGIyOTUyMWU5ZjVlZWE0MDAyNTI0Y2YwYzY5MDcwY2Y0NmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5NWJhZWQ0YzM2MzZiMjliMzQ1NjI2NjhhMmYwZWI1MjgxM2JiODE1Y2UyZTY1NDg3MzA5YTFiNTM2NjE4NGQifQ"
+        },
+        {
+          "resource": "repo://web/app/labs/page.tsx#L13-L47",
+          "version": "repo-lines-v1:sha256:3d66d1948e2c16df8f6683c42399ae92b31186468b9cf949c32f00e264ed8239:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwNWU1Mzc1MzFlMmY4ZmUxYjJlNjY1Zjc3ODY2ZjdjYmI4OTZlNWRlNjBkNGMzNjUwYmQ3NzBiYWM0YzBmODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0ZjZmNWJmNTJjNTA1ZmRhYzZkNDQyOTFkY2I3ZTNmNjAxMjBhNjgxYWI0NmY0OTE2NGMwNTIxOWE3MDc5ZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0YjY1NGQyY2NmYTFkYzFiMWNhNzg2MjdlMDgzMWM0OWI4MjI2YTA4ODIxMjhmYzdkNmM4YzViYTBkZDA5MWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d67a8e361bf1438c993e9aa3fc59bbb5",
+      "statement": "主对话默认 POST /api/agent/chat/stream，该路由把请求转到后端 /agent/chat/stream，并在 404 时改打 /multi-agent/stream。带图片附件的生成意图改走 /api/chat。",
+      "evidence": [
+        {
+          "resource": "repo://web/app/api/agent/chat/stream/route.ts#L15-L89",
+          "version": "repo-lines-v1:sha256:33ad759d8668281055e56d6e2ef3ac9be3962ab67f61dd6911d22fc6e75d229b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNDNjOWI1YjU0YmIwZWEzYzFjYTEyNTRkY2FkZjMyN2NkMDczYTlkOWVlMWY3ZGUwMTk4NDZlN2U2ODI2ZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlZjY5MDA3YTdlNzVjY2RiMmMxOWVmYTlkOTVjNDNiZjc4N2YzM2EyYjljODI2NWM0YTVjZTY0MmZlNmRiZWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4Y2Y3OThhNGI5ODg2MGNmMWM5NDNlODliNmI2NWJjOGMxYWE2ZjEzZjVlYTllMTFlYTQ3MGQ4ZTM1NTJkMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4Y2U2YjBjYTJhNzE2ZGRjYWYwODYyMzI0NjYyMGY1YmRjMTJiZjQ3M2FkMDllNTI0N2I2NzJiZDVmYmMxZmIifQ"
+        },
+        {
+          "resource": "repo://web/app/page.tsx#L1032-L1039",
+          "version": "repo-lines-v1:sha256:7ad12944a339d82f160bdd9531bc4053de2fa758010c6b255f373eb6d75ca08e:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTM2MmVhY2VlYmEwZmRiYWI0NDkzNmFiZmRiMDc3OGY3NDkxYWQ3NDAxNzczYjA4ZDA1ZDZiNmY0MGZmY2JhNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmVkYzQ2Y2VkMjkyZGM0MmMwNTRiMGRhNWJjMWZlOGI5ZjExMzZkNzBjMjAzYjUwNzVjNDQxMjljZDllYTJiNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWI1MWMyZjRlODU0MmZiMTgwNjI4MDZkYTcyNDk2MzBiZTMzZTRkYWE1ODhlZDQyZWY4ZmI1MTQ2NTFlYmRmOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmFiZjIxMzBjZTBhMjA2NDcwMzQ5ODRjNjBkMzdhN2E5NTM5OThkZmVmM2Q3ZDZhMTkyYWU3ZGU0NWEwOTRjMyJ9"
+        },
+        {
+          "resource": "repo://web/app/page.tsx#L1336-L1341",
+          "version": "repo-lines-v1:sha256:1637f26dc87b23bf935816566da931097104dbf02dff067b763b6c9c5d2465b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzc0NjQ0MmYwODU2ODY1NDQ1YWFjN2MyOTJlOWQwY2Q0NmZlYmEzNTlmM2RlMmNhZTBkZTU4OWY2OWFhOWRlNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTFhM2NiZmNiYTdkZGJiNmQwM2VjYTA2ZTRkYzU1NjNmZTAwMWJkMmJhMWIzZTFjNjhjM2JiYzdiNGJhYjQwYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMThmNDU4NGFlNjI0MzBlN2JjMjFjMjQ2OTk2N2ExMWNkNDYyNDg2NDAzM2ExZWI5MDA3M2NhMmQxZDFhZmNlYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDAxMmYxNGYxZTdiYjc4MjE1N2M3N2YyMjAwZjAyNmEzY2RkZWUyODQ0N2UzZWM5NDBlNTIwYzU0ZjgyMmNkZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_4107604da5db43c7a1d1a29a5c40b019",
+      "statement": "能力设置页把 freellm 描述为本机免登录的 /v1 转发，并在文案中点名 gpt-oss-120b 与 FREELLM_API_KEY。",
+      "evidence": [
+        {
+          "resource": "repo://web/app/settings/capabilities/page.tsx#L92-L97",
+          "version": "repo-lines-v1:sha256:003996d9020112fcc85e7e402ae8240b4c7053a7a29bdbc414db10cb7433e7d6:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIzZWM0YmVlYTJlYTFmMmJhY2Q5NzQwZTZmMDc5ZGFjYjUyNmVkZGNlODVhZTFlYTJlMzkzZjZkZTJiMzQ1MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzAyMDAwN2MzM2Y0NDc3NjYxNmRlMWU4NjVmMGMxNjFhZDBiOWU2ZTBkMmM5NDJhYTc4OGE5YjJkM2Y4NmNjOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjFhYjVjZTY0ZTFiNzhlOTI0NTIyNWEyNDg2ZTZjMWJkMzQ3MzdhNTBlM2I4NzAzZWE3MGNjZTM3ZWIxMGNhOSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

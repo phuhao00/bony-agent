@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:00b4709549cff3d18e45c251c1cda2b189737e28c884b4873aba8b7d8d17ebfa",
+  "claims": [
+    {
+      "id": "claim_3f2011da2b6345668b41e82984a39fb4",
+      "statement": "ConnectorManager 把平台凭证存在 storage/outputs/credentials_store.json。发布前会重读凭证；未知平台或重新初始化失败时返回失败结果，不调用 publish_content。",
+      "evidence": [
+        {
+          "resource": "repo://backend/tools/connectors/manager.py#L261-L304",
+          "version": "repo-lines-v1:sha256:28953bb73bc8db0fb9d42264abf30d442226ae516ce5f4659dd3df331111c502:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiNzBkYjRlYThkNmMxMTE0NTExNjhmMDVmYjAyZjgyNzYxNmIzZTM5NmJhODE3ZmMwMzQwZDNjYmFlYzk5MGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmMWJkZDE5NGVjOWI5MTA2ZWUzMmQzMDA4YjVkZGYwNDFlYzdkMTAzYWJhMmM2ODE4Y2I5YTlkYWViODE0MDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmNDYxNjE1Yzk4MjI1MDM2ZTAwNzk3OTMyNWM2MmQ2NGJiYmU1M2MwN2I4NjIxMTVkOGVhMmIxZmVkNzYxMDkifQ"
+        },
+        {
+          "resource": "repo://backend/tools/connectors/manager.py#L38-L40",
+          "version": "repo-lines-v1:sha256:2855f3268f36b60314ebae9c42a5a166bad097ce04c39af026c1091cd6cb5f91:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDdhYTUyNzZjOTAyZDBkOGZjMzNhYzMzZjYxYmJkOTgwZjhjMTNlZTUzNjA2ZWUyYmI3OWFhNDRmM2M5NWQxMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWE4MmRkMzU1OTcxOGI2MGI4MDc4YjU0NWU4YzdjMjBkZDIyNTMyYzA5Y2Y3MjlmZWIzNDMzNGQzYWI2YTY2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzRmMjRiMzJkMGRiZGI0YTc4ODNmOTBkZmU2MzJiODlkNTQ4YzU3MTNkZjNmOWQyMDZiMTNiOGFmYTYwNGMxMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDgwZGJhNzZiMDZiNWQwMDM4NmU3MDA2OTMzZTQ2ODQwYWVlMjRmNDZhZWU2NDY3OWMwZmU5Y2FmNWNhOGYyNiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_6a59a5c2347b43d8b49b46ea32b8f467",
+      "statement": "BaseConnector.initialize 在必填凭证缺失时把状态设为 ERROR；校验通过后才标为 CONNECTED。更新凭证会先把状态打回 DISCONNECTED。",
+      "evidence": [
+        {
+          "resource": "repo://backend/tools/connectors/base.py#L163-L188",
+          "version": "repo-lines-v1:sha256:44f41e08cdcf1680f2d878ded7c2d6d865e0ab9797af4d68bbcb7bfd998346e1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZjBkZWU3YjNlYWFmZTkwYjQzYTNiNDE2ZTM1MWNkZjI5Njc3MzU2Zjc2NDg5MzYwZWI1M2RhNTNjNTBlNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjOGNkZjg5MDEwNzY5MzE3NDU0M2ZiNzFiYTYyNDVhNGNhOWUyZWJhNjQyMDM4MTUyYTdkZjhkYTdjMDBiODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiMjQwMzg3MzRhN2Q3MDc4YzRhYWEyODYwMjYxZTNkNzA2NGU2N2Y5MWM1ZWNkYjQwYzUxMTk4YjU2NzhkZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3NGM3ZjhiM2I0ZDg3MDBjMmZjZTA3OTNmZWJjNjY3OWUxNjQxOTQwMGU1OTcwMTI5Yzg3YTQ2OTAxYWFmMWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_1b6c358f93e84093ba0e0c636b63f2ef",
+      "statement": "platform_capabilities 里的飞书、Discord、微信、QQ 和钉钉档案状态都是 planned，发送类动作要求审批。这张表不实现 publish_to_platform。",
+      "evidence": [
+        {
+          "resource": "repo://backend/core/platform_capabilities.py#L38-L138",
+          "version": "repo-lines-v1:sha256:f049b24be0fb93e25424d6ef988c4270a2a1a57b33789fb48a37628ad6b85ba0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlY2VlNzIyOWYxNDYxNmE4M2ZiNGMzZTNhNDEzZGUzZWFiOWVkMWI0N2U2ZTVkNDg0OGRkODVjMmYzNGRlYjM1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhOWFiYTAwN2U1NjEyMDM1ZjQxZTA3Y2EyYWE1MzQwMTE3NzBlY2M4YmNiNDE0M2U4YTdiMWIxMjQ4Y2VlZWNkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmYTMzZTQzMTI5ZTdlZmM2YzhiMTgwMWU1YzA0ZTE3NGQ3OWExZTJkZTlmMzhkMDNlNjI3YjQ0NjIxNTgyMDIzIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_35e8b16bae944928b7a7062dec4aae96",
+      "statement": "SchedulerService 使用 Asia/Shanghai 的 APScheduler，把用户任务和日志放在 storage/scheduler/jobs.json 与 logs.json。包缺失时 start 只记录警告。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/scheduler.py#L36-L40",
+          "version": "repo-lines-v1:sha256:ec5089693d262480af6fce54d1a00863851ba052276330bf76d6f929c1b30040:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjZhZjlhZTFlYzQ1NGI5OGM2NjVlM2M1ZjQ3NzA1MTcyOTUwZWU5MTEyMjI0NmFmZDU3NmRiNjM3ZTRmOWI5MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDRmYzQ0YTFjZjkzZDllNjZmYzY4NGVhZmVlNzNiZmJlMjE3NzBiMGJmYzc0ZjhkZGY3M2I4YWQwYWMxOTAzOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTk3MTQwMDNjMzBkZTlhNWFmMDljNjY1YjRiZWQ2MDhmNjUwYjkyODZhN2Q0OWUzMWU4YjNiMzg5MWIwZjBmMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTc2YjlkNGJlODNjNGI2ZDJkNTI4MzMwNTk0M2I2NDc0MzNhYzczMzg1Yjc4M2NlNGE1NjU5ZDM4OGNmNzRhMyJ9"
+        },
+        {
+          "resource": "repo://backend/services/scheduler.py#L380-L388",
+          "version": "repo-lines-v1:sha256:105e5bfdecb979c9781d99314867d1316d3c3f455be44438aae888a50f52ca8b:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI2YjRiOWIxYzMzMDE0NDQxZmMwZTc5ZTMyNDUxMDJkMjM0NWQ2NDgxZWMxNWQ5ZjMzYzg2MzYwNWQ5MDA5YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjc4MmYyN2Y4ZTgyMzU2NWQ4ZDI4N2M0YTE1ZDQ1NGIxZGY0YmMyOTY4ZTBjZWQ0N2ZiZjdhNDk2MmZlYzFmYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjkwMThiMGZiMGMxNmIwMTQ4MzhkY2M5ZjVkOWVhYWFjNDZmNTdjMWZlZDBhYjJkZTliNTM3ZDM0ZjEzMTQ4OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDliMmVhMjFiOTk4NjZjZDg0NWYzZDVkODc0NTcyNTk5YjFhYzcxZGRlMGJiNDYyZGQxMjRlMDIzM2M4MzFmMCJ9"
+        },
+        {
+          "resource": "repo://backend/services/scheduler.py#L468-L474",
+          "version": "repo-lines-v1:sha256:d1b77c09bf5e83c28cc99ed3a2f01cadf5f3f401de3c5756954b33a954911409:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzFjOTUzZDZiMmM1ZmEzMGFjNWE1MzkwZmVmMjUwMDdjNzBkZTM1ODgxY2Q4YTM0NzhiMTNlZTVjNmVmZjRmMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWNlNzNjZGM0ZTY1ODY2MTQ0MDZkNTk3ZjNkZWMwZTMxYWEzYzUyNzUyMDUwY2MzZmIxN2IxMDdiMDliNWIwYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTRjYjZmMGY2MmQ1NmRmMzdmNGNhZDE5N2JlZWFkMjk4ZTU2M2U3M2ZjNTQ5N2QwZjYxZGYwM2VlMTFjZDc5NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTY4NTgzNjQ2Y2YwNDU4YjQxOGEwZjRhZDRiNTJiNWM2OTQxZGI5MDBhMDM1YmYyNmZhMzcyZmI3ZDFhOGJiMiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_b331492d55414af6b982b3f4b291c440",
+      "statement": "定时任务先按 content_type 生成，再对每个平台调用 publish_to_platform。单个平台失败被记入日志并继续；agent 任务会临时改写 LLM_PROVIDER 和 LLM_MODEL，并在结束后恢复。",
+      "evidence": [
+        {
+          "resource": "repo://backend/services/scheduler.py#L198-L323",
+          "version": "repo-lines-v1:sha256:6b54def82aab48e8c253cad875fee580c9257e61610e9d02d64d4d051d91fdea:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1MmM5M2U3MjBkNGZkNjBiOWMyM2Q0OGFmNWZlM2I3OGFmYzNjMzYzOTE2M2U4M2I0YjQyOTg1ZWUzNmYzMjYyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4NWNkNGI0ODgyMjEzYThmNjExOWJlOWQyODQzMzhhNDdiNjYxMTNhYzY2Yjk3NThmZmJlOGZhODUyNzU1YmVlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmODZhZTVlYTViNjZmODVhNDBjNTRkNTM5MmE4M2VhZWI0NGNhNjA4NzY3ODMyNzljZWUzYjI2MTVkZDFiNmVhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5MjAxNTE2ZDMyNTk1NjBhMGViMTAwZmVjM2MyZjM1ZDcxY2M2NmMyMDA3OWU3MjFiNzMyMTM2YjU4YjEyZTUwIn0"
+        },
+        {
+          "resource": "repo://backend/services/scheduler.py#L48-L70",
+          "version": "repo-lines-v1:sha256:b0e1fd648f0264ee43f2c631b1fb7d32a757a41f1a9578a8375ed9301a24a1e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmZjZmODk1ZWRiODhlYzY5MDg5NWM0M2Y4OGI5ZWIzZDc5MWFkZDEzMGM1YTNmNTJlOGE4NmQ0Yzc3NzdmYTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1MzE1ODY2NzRmMjQwOWIwZDEzMTJmODVhNDRkNGU3YTA5MjIwZTY0OWRmNWU2YmFmMTlhYTQ3ZGRlZTYxMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc5N2I4YTg4ZTYzYTY2NGQwM2U1NzU2YWJjOGJhMTkwYTcyZWRjNDU1OTMwN2YzYWZiNDJhNzFhZjNjYzMxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2NmJlNjNjNzEzOWI2YTdiZDFmZmI5MmRlNzIxYTlhODBlMmYwNmU0ZWYyZGU0Y2Y3MGU5Yjc1NDBkM2JkOWQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T08:04:26.052Z"
+  }
+}

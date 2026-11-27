@@ -2,21 +2,30 @@
 多供应商 LLM 配置中心
 
 支持的供应商：
-- zhipu (智谱 AI) — GLM-4.7, CogView-3-Plus, CogVideoX
-- google (Google AI) — Gemini 1.5/2.0 系列, Imagen 3
-- deepseek — DeepSeek-V3, DeepSeek-R1
-- bytedance (字节火山引擎) — Doubao-1.5 系列
-- jimeng (即梦 AI) — 图片生成 4.0, 视频生成 1.0 Pro
-- alibaba (阿里通义千问 / DashScope) — Qwen 系列，OpenAI 兼容接口
-- openai — GPT-4o 系列
+- zhipu (智谱 AI) — GLM-5.3 等当前文本模型，OpenAI 兼容 /api/paas/v4
+- google (Google AI) — Gemini 系列
+- deepseek — deepseek-flash / deepseek-v4-pro，OpenAI 兼容 /v1
+- bytedance (字节火山方舟 / 豆包) — doubao-seed 当前文本模型
+- jimeng (即梦 AI) — 图片/视频；聊天复用火山方舟
+- alibaba (阿里通义千问 / DashScope) — Qwen 当前文本模型，OpenAI 兼容接口
+- openai — GPT 系列
+- openrouter — 聚合当前热门对话模型
+- kuaishou (快手万擎) — KAT 文本模型，OpenAI 兼容网关（不是可灵视频）
+- minimax — MiniMax-M3 系列，OpenAI 兼容 /v1
+- freellm — 本机 FreeLLMAPI（OpenAI 兼容 /v1，统一密钥）
 
 通过环境变量 LLM_PROVIDER 切换供应商，默认 alibaba（通义千问 Qwen）。
 通过环境变量 LLM_MODEL 覆盖默认模型。
-所有供应商均通过 OpenAI 兼容接口调用。
+
+聊天调用默认走 DeepSeek Harness（见 core.dsh_chat_model / core.dsh_runtime）。
+AI_RUNTIME=legacy 时回退为 OpenAI 兼容 ChatOpenAI 直连。
+供应商凭证与 PROVIDERS 表仍用于 DSH provider patch、embedding、视觉 HTTP。
 """
 
 import os
-from typing import Optional, List, Dict
+import re
+from pathlib import Path
+from typing import Optional, List, Dict, Iterable
 import time
 import requests
 from dataclasses import dataclass
@@ -44,8 +53,21 @@ PROVIDERS = {
         name="智谱 AI",
         api_key_env="ZHIPUAI_API_KEY",
         base_url="https://open.bigmodel.cn/api/paas/v4/",
-        default_model="glm-4-plus",
-        available_models=["glm-4-plus", "glm-4", "glm-4-flash", "glm-4.7", "glm-3-turbo"],
+        # 2026-11 开放平台模型概览里已开放 API 的文本模型。GLM-5.4 仍在安全评估，未列入。
+        # glm-4-plus / glm-4 / glm-3-turbo 已不在现行语言模型清单。
+        default_model="glm-5.3",
+        available_models=[
+            "glm-5.3",
+            "glm-5.3-flash",
+            "glm-5.3-flashx",
+            "glm-5.2",
+            "glm-5.1",
+            "glm-5",
+            "glm-4.7",
+            "glm-4.7-flash",
+            "glm-4.6",
+            "glm-4.5-flash",
+        ],
         embedding_model="embedding-2",
         embedding_provider="self",
     ),
@@ -53,21 +75,27 @@ PROVIDERS = {
         name="阿里通义千问（DashScope）",
         api_key_env="ALIBABA_API_KEY",
         base_url="https://dashscope.aliyuncs.com/compatible-mode/v1/",
-        default_model="qwen-max",
+        # 2026-11 百炼北京地域仍在售的对话模型。qwen3.7-plus 为文档推荐起点，qwen4-max 为质量档。
+        default_model="qwen3.7-plus",
         available_models=[
-            "qwen-max",
+            "qwen3.7-plus",
+            "qwen4-max",
+            "qwen3.8-max",
+            "qwen3.8-flash",
+            "qwen3.7-max",
+            "qwen3.7-flash",
+            "qwen3.6-plus",
+            "qwen3.6-flash",
+            "qwen3.5-plus",
+            "qwen3.5-flash",
             "qwen-plus",
-            "qwen-turbo",
-            "qwen-long",
-            "qwen3-max",
-            "qwen2.5-72b-instruct",
-            "qwen2.5-32b-instruct",
-            "qwen2.5-14b-instruct",
-            "qwen-vl-max",
-            "qwen-vl-plus",
-            "qwen2.5-vl-72b-instruct",
-            "qwen2.5-vl-32b-instruct",
-            "qwen2.5-vl-7b-instruct",
+            "qwen-plus-latest",
+            "qwen-max",
+            "qwen-max-latest",
+            "qwen-flash",
+            "qwen3-vl-plus",
+            "qwen-vl-max-latest",
+            "qwen-vl-plus-latest",
         ],
         embedding_model="text-embedding-v3",
         embedding_provider="self",
@@ -86,26 +114,42 @@ PROVIDERS = {
         name="DeepSeek",
         api_key_env="DEEPSEEK_API_KEY",
         base_url="https://api.deepseek.com/v1/",
-        default_model="deepseek-chat",
-        available_models=["deepseek-chat", "deepseek-reasoner", "deepseek-v3.2"],
+        # 2026-07-24 起 deepseek-chat / deepseek-reasoner 已下线。现行清单只有这两枚。
+        default_model="deepseek-flash",
+        available_models=["deepseek-flash", "deepseek-v4-pro"],
         embedding_model="",
         embedding_provider="alibaba",  # DeepSeek 无 embedding，复用通义
     ),
     "bytedance": ProviderConfig(
-        name="字节火山引擎 (豆包)",
-        api_key_env="BYTEDANCE_API_KEY",
+        name="字节火山方舟 (豆包)",
+        api_key_env="ARK_API_KEY",
         base_url="https://ark.cn-beijing.volces.com/api/v3/",
-        default_model="doubao-1.5-pro-32k",
-        available_models=["doubao-1.5-pro-32k", "doubao-1.5-pro-256k", "doubao-seed-1.6", "doubao-pro-32k"],
+        # 2026-11-19 方舟模型列表「推荐」文本模型，不含即将下线的 doubao-seed-2-0-*-260215。
+        default_model="doubao-seed-2-1-pro-260915",
+        available_models=[
+            "doubao-seed-2-1-pro-260915",
+            "doubao-seed-2-1-lite-260915",
+            "doubao-seed-2-1-turbo-260628",
+            "doubao-seed-evolving",
+            "doubao-seed-2-1-pro-260628",
+            "doubao-seed-2-0-lite-260428",
+            "doubao-seed-2-0-mini-260428",
+        ],
         embedding_model="doubao-embedding",
         embedding_provider="self",
+        extra_keys=["BYTEDANCE_API_KEY"],
     ),
     "jimeng": ProviderConfig(
         name="即梦 AI (火山引擎)",
         api_key_env="JIMENG_ACCESS_KEY",
         base_url="https://ark.cn-beijing.volces.com/api/v3/",  # 聊天走火山引擎 Ark
-        default_model="doubao-1.5-pro-32k",
-        available_models=["doubao-1.5-pro-32k", "doubao-1.5-pro-256k"],
+        default_model="doubao-seed-2-1-pro-260915",
+        available_models=[
+            "doubao-seed-2-1-pro-260915",
+            "doubao-seed-2-1-lite-260915",
+            "doubao-seed-2-1-turbo-260628",
+            "doubao-seed-evolving",
+        ],
         embedding_model="",
         embedding_provider="alibaba",
         extra_keys=["JIMENG_SECRET_KEY"],
@@ -138,54 +182,134 @@ PROVIDERS = {
         name="OpenRouter",
         api_key_env="OPENROUTER_API_KEY",
         base_url="https://openrouter.ai/api/v1/",
-        default_model="google/gemini-3-pro-preview",
+        # 2026-11-25 OpenRouter 热门对话模型（/api/v1/models）。不含图像/视频生成。
+        default_model="deepseek/deepseek-v4.1-flash-1017",
         available_models=[
-            # --- Text: Top Tier ---
-            "google/gemini-3-pro-preview", 
-            "openai/gpt-4o",
-            "openrouter/auto",
-            
-            # --- Google / Gemini Series ---
-            "google/gemini-2.0-flash-001",
-            "google/gemini-2.0-pro-exp-02-05", 
-            
-            "anthropic/claude-3.5-sonnet",
-            
-            "deepseek/deepseek-r1",
-            "deepseek/deepseek-v3",
-            
-            "qwen/qwen-max",
-            "qwen/qwen-2.5-72b-instruct",
-            
-            # --- Multimodal / VL Models ---
-            "nvidia/nemotron-nano-2-vl",
-            
-            # --- Image: Top Tier Only ---
-            "google/imagen-3.0-generate-001",
-            "google/imagen-3.0-fast-generate-001",
-            "black-forest-labs/flux-1.1-pro",
-            
-            # --- Video ---
-            # OpenRouter currently does not support direct video generation models.
-            # Use Jimeng (Volcengine) for video tasks.
+            "deepseek/deepseek-v4.1-flash-1017",
+            "deepseek/deepseek-v4-pro",
+            "anthropic/claude-opus-5.5",
+            "anthropic/claude-sonnet-5.5",
+            "anthropic/claude-fable-5.2",
+            "google/gemini-4-neon",
+            "google/gemini-4-carbon",
+            "openai/gpt-6-luna",
+            "z-ai/glm-5.3",
+            "z-ai/glm-5.3-flash",
+            "minimax/minimax-m3.1-flash",
+            "moonshotai/kimi-k3.1-pro",
+            "qwen/qwen4-max",
+            "qwen/qwen3.7-plus",
+            "qwen/qwen3.8-flash",
         ],
         embedding_model="",  # OpenRouter 暂不作为 Embedding 主力
         embedding_provider="alibaba",  # 复用通义 Embedding
+    ),
+    "kuaishou": ProviderConfig(
+        name="快手万擎",
+        api_key_env="KUAISHOU_API_KEY",
+        # 预置 KAT 文本模型的 OpenAI 兼容网关。可灵是视频模型，不放进对话列表。
+        base_url="https://wanqing.streamlakeapi.com/api/gateway/v1/endpoints/",
+        default_model="KAT-Coder-Pro-V2.5",
+        available_models=[
+            "KAT-Coder-Pro-V2.5",
+            "KAT-Coder-Air-V2.5",
+            "KAT-Coder-Pro-V2",
+        ],
+        embedding_model="",
+        embedding_provider="alibaba",
+    ),
+    "minimax": ProviderConfig(
+        name="MiniMax",
+        api_key_env="MINIMAX_API_KEY",
+        # 国内 OpenAI 兼容根路径。国际站同模型可用 https://api.minimax.io/v1。
+        # M2.5 / M2.7 已于 2026-11-18 下线，只保留 M3 系列。
+        base_url="https://api.minimaxi.com/v1/",
+        default_model="MiniMax-M3.1-Flash",
+        available_models=[
+            "MiniMax-M3.1-Flash",
+            "MiniMax-M3",
+        ],
+        embedding_model="",
+        embedding_provider="alibaba",
+    ),
+    "freellm": ProviderConfig(
+        name="FreeLLMAPI",
+        api_key_env="FREELLM_API_KEY",
+        # 文档中的自托管 OpenAI 兼容地址。公共站点不提供托管推理端点。
+        base_url=os.getenv("FREELLM_BASE_URL", "http://127.0.0.1:3001/v1/").rstrip("/") + "/",
+        # Catalog 2026.11.25 via GET /v1/models: execution_status=ready, plus live
+        # router aliases. Cooled/exhausted ids stay out (gpt-oss-120b, gpt-oss-20b,
+        # llama-3.3-70b, mistral-small-3.2-24b). auto:fast / auto:cheap are gone.
+        default_model="qwen3.8-27b",
+        available_models=[
+            "qwen3.8-27b",
+            "auto",
+            "fusion",
+            "claude-haiku-4-5",
+            "claude-sonnet-4-5",
+            "claude-opus-4-5",
+            "nemotron-3.5-super-vl",
+            "nemotron-3-ultra-550b",
+            "qwen3.6-27b",
+            "qwen3.5-397b",
+            "gemma-4-31b-heretic",
+            "kilo-auto",
+            "qwen3.5-9b",
+            "free-router",
+            "nemotron-3.5-lightning",
+            "nemotron-3-nano-omni-reasoning",
+            "qwen2.5-vl-72b",
+            "gemma-4-e4b-uncensored-aggressive",
+            "gemma-4-e4b-uncensored-hauhaucs-aggressive-q4-k-m",
+            "llama-3.2-3b",
+            "llama-3-2-3b-instruct",
+            "llama-3-2-3b-instruct-q4-k-m",
+            "qwen3-4b-nymphaea-rp-i1-q4-k-s",
+            "qwen3.5-0.8b",
+            "qwen3guard-gen-8b",
+            "llama-3.2-1b-unsloth",
+            "llama-3-2-1b-instruct",
+            "qwen3-0.6b-iq4",
+            "qwen3guard-gen-0.6b",
+            "impish-llama-4b",
+            "llama-3-stheno-8b-v3.2",
+            "llama-3-super-nova-rp-8b",
+            "ctx65536-magidonia-24b-heretic",
+            "behemoth-x-123b-v2-1",
+            "thedrummer-behemoth-128b-v3-q4-k-m",
+            "cydonia-24b-v4.3",
+            "skyfall-31b-v4.2",
+            "angelic-eclipse-12b",
+            "forgotten-safeword-22b",
+            "impish-bloodmoon-12b",
+            "l3-8b-stheno-v3-2-q5-k-m",
+            "mini-magnum-12b-v1.1",
+            "mn-violet-lotus-12b-q8-0",
+            "qwen2.5-coder-3b-instruct",
+            "thea-rp-3b-25r",
+            "cerebras-gpt-111m-instruct",
+            "pythia-70m-deduped",
+        ],
+        embedding_model="",
+        embedding_provider="alibaba",
     ),
 }
 
 # 各供应商默认视觉模型（图片理解 / OCR 降级；勿与 LLM_MODEL 文本模型混用）
 VISION_MODELS: Dict[str, str] = {
-    "alibaba": "qwen-vl-max",
-    "zhipu": "glm-4v",
+    "alibaba": "qwen-vl-max-latest",
+    "zhipu": "glm-5.3-flash",
     "google": "gemini-2.0-flash",
     "openai": "gpt-4o",
-    "deepseek": "qwen-vl-max",  # DeepSeek 无原生 VL，降级用通义 VL（需 ALIBABA/DASHSCOPE Key）
-    "bytedance": "doubao-1.5-vision-pro-32k",
-    "jimeng": "doubao-1.5-vision-pro-32k",
-    "openrouter": "google/gemini-2.0-flash",
+    "deepseek": "deepseek-flash",
+    "bytedance": "doubao-seed-2-1-pro-260915",
+    "jimeng": "doubao-seed-2-1-pro-260915",
+    "openrouter": "google/gemini-4-neon",
+    "minimax": "MiniMax-M3.1-Flash",
 }
 
+# 一家多名只放在这里。键不会进入 PROVIDERS，因此设置页、/config/provider
+# 和 Harness 路由都不会为别名再开一张卡。
 _PROVIDER_ALIASES = {
     "": "alibaba",
     "dashscope": "alibaba",
@@ -193,6 +317,14 @@ _PROVIDER_ALIASES = {
     "qwan": "alibaba",
     "tongyi": "alibaba",
     "通义": "alibaba",
+    "doubao": "bytedance",
+    "ark": "bytedance",
+    "volcengine": "bytedance",
+    "火山方舟": "bytedance",
+    "豆包": "bytedance",
+    "wanqing": "kuaishou",
+    "streamlake": "kuaishou",
+    "minimaxi": "minimax",
 }
 
 
@@ -208,7 +340,9 @@ def is_vision_capable_model(model: str) -> bool:
         return False
     vision_hints = (
         "vl", "vision", "4v", "gpt-4o", "gemini", "nemotron-nano-2-vl",
-        "doubao-1.5-vision", "glm-4v",
+        "doubao-1.5-vision", "glm-4v", "glm-5.3-flash",
+        "doubao-seed-2", "doubao-seed-evolving",
+        "deepseek-flash", "minimax-m3",
         "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl",
     )
     if any(h in m for h in vision_hints):
@@ -557,21 +691,323 @@ def get_provider_config() -> ProviderConfig:
         config = PROVIDERS["alibaba"]
     if provider_id == "alibaba" or config is PROVIDERS["alibaba"]:
         config = replace(config, base_url=get_alibaba_base_url())
+    elif provider_id == "freellm":
+        config = replace(config, base_url=get_freellm_base_url())
     return config
+
+
+class LLMAccessError(Exception):
+    """可直接展示给用户的供应商接入错误。消息里不含密钥。"""
+
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = int(status_code)
+        self.safe_message = message
+
+
+_PLACEHOLDER_KEYS = {
+    "sk-placeholder",
+    "your_api_key",
+    "your-api-key",
+    "your_key",
+    "changeme",
+    "xxx",
+    "todo",
+    "none",
+    "null",
+    "undefined",
+    "placeholder",
+    "test",
+}
+
+_BASE_URL_ENV_VARS = {"DASHSCOPE_BASE_URL", "ALIBABA_BASE_URL", "DEEPSEEK_BASE_URL"}
+
+
+def project_backend_env_path() -> Path:
+    return Path(__file__).resolve().parents[1] / ".env"
+
+
+def clean_secret(value: Optional[str]) -> Optional[str]:
+    """去掉首尾空白和成对引号。不改动密钥内部字符。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        text = text[1:-1].strip()
+    return text or None
+
+
+def credential_env_names() -> set:
+    names = {
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "AI_RUNTIME",
+        "ARK_API_KEY",
+        "DASHSCOPE_API_KEY",
+        *_BASE_URL_ENV_VARS,
+    }
+    for cfg in PROVIDERS.values():
+        names.add(cfg.api_key_env)
+        for extra in cfg.extra_keys or []:
+            names.add(extra)
+    return names
+
+
+def apply_project_dotenv_overrides(env_path: Optional[os.PathLike] = None) -> List[str]:
+    """让 backend/.env 里的非空 LLM 配置盖过进程环境。
+
+    python-dotenv 默认不覆盖已存在的变量。start_local.sh 若事先 export 了
+    密钥，会一直挡住 .env。这里只覆盖白名单，且跳过空值，避免把别的槽位清空。
+    """
+    path = Path(env_path) if env_path else project_backend_env_path()
+    if not path.is_file():
+        return []
+    try:
+        from dotenv import dotenv_values
+
+        parsed = dotenv_values(path)
+    except Exception as exc:
+        logger.warning("Failed to read %s for LLM overrides: %s", path, exc)
+        return []
+
+    applied: List[str] = []
+    for name in sorted(credential_env_names()):
+        if name not in parsed:
+            continue
+        cleaned = clean_secret(None if parsed.get(name) is None else str(parsed.get(name)))
+        if not cleaned:
+            continue
+        if os.environ.get(name) == cleaned:
+            continue
+        os.environ[name] = cleaned
+        applied.append(name)
+    if applied:
+        logger.info("backend/.env overrode process env for: %s", ", ".join(applied))
+    return applied
+
+
+def provider_label(provider_id: Optional[str] = None) -> str:
+    pid = _normalize_provider_id(provider_id or get_provider_id())
+    cfg = PROVIDERS.get(pid)
+    name = cfg.name if cfg else pid
+    return f"{name}（{pid}）"
+
+
+def credential_hint(provider_id: Optional[str] = None) -> str:
+    pid = _normalize_provider_id(provider_id or get_provider_id())
+    if pid == "alibaba":
+        return "ALIBABA_API_KEY 或 DASHSCOPE_API_KEY"
+    if pid == "bytedance":
+        return "ARK_API_KEY 或 BYTEDANCE_API_KEY"
+    cfg = PROVIDERS.get(pid)
+    if not cfg:
+        return "对应供应商的 API 密钥环境变量"
+    return cfg.api_key_env
+
+
+def provider_id_for_env(env_var: str) -> Optional[str]:
+    if env_var in {"ALIBABA_API_KEY", "DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL", "ALIBABA_BASE_URL"}:
+        return "alibaba"
+    if env_var == "DEEPSEEK_BASE_URL":
+        return "deepseek"
+    if env_var in {"ARK_API_KEY", "BYTEDANCE_API_KEY"}:
+        return "bytedance"
+    for pid, cfg in PROVIDERS.items():
+        if env_var == cfg.api_key_env or env_var in (cfg.extra_keys or []):
+            return pid
+    return None
+
+
+def classify_api_key(provider_id: str, key: Optional[str]) -> Optional[str]:
+    """明显不能用的密钥。返回 missing / whitespace / placeholder / too_short，可用则 None。"""
+    pid = _normalize_provider_id(provider_id)
+    if pid == "ollama":
+        return None
+    if not key:
+        return "missing"
+    if any(ch.isspace() for ch in key):
+        return "whitespace"
+    lowered = key.lower()
+    if (
+        lowered in _PLACEHOLDER_KEYS
+        or lowered.startswith("your_")
+        or lowered.startswith("sk-xxx")
+        or "请填写" in key
+        or "请替换" in key
+    ):
+        return "placeholder"
+    if len(key) < 8:
+        return "too_short"
+    return None
+
+
+def _key_problem_message(provider_id: str, problem: str) -> str:
+    label = provider_label(provider_id)
+    hint = credential_hint(provider_id)
+    if problem == "missing":
+        return (
+            f"未配置 {label} 的 API 密钥。请设置 {hint}，"
+            "写入 backend/.env 或在设置页保存后再对话。"
+        )
+    reason = {
+        "whitespace": "含空格或换行",
+        "placeholder": "仍是占位符",
+        "too_short": "长度过短",
+    }.get(problem, "格式不正确")
+    return (
+        f"{label} 的 API 密钥格式无效（{reason}）。"
+        f"请检查 {hint}，去掉引号、空格和占位符后再保存。"
+    )
+
+
+def ensure_chat_credentials(provider_id: Optional[str] = None) -> str:
+    """对话前检查当前供应商密钥。本地 Ollama 不要求云端密钥。"""
+    pid = _normalize_provider_id(provider_id or get_provider_id())
+    if pid == "ollama":
+        return get_api_key(pid) or "ollama"
+    key = get_api_key(pid)
+    problem = classify_api_key(pid, key)
+    if problem:
+        raise LLMAccessError(400, _key_problem_message(pid, problem))
+    return key or ""
+
+
+def clean_provider_api_keys(api_keys: Dict[str, str]) -> Dict[str, str]:
+    """清洗即将写入环境的密钥。格式明显非法时拒绝，且不返回原值。"""
+    cleaned: Dict[str, str] = {}
+    for env_var, value in api_keys.items():
+        if env_var in _BASE_URL_ENV_VARS:
+            text = (value or "").strip()
+            if text:
+                cleaned[env_var] = text
+            continue
+        secret = clean_secret(value)
+        if not secret:
+            continue
+        pid = provider_id_for_env(env_var) or get_provider_id()
+        problem = classify_api_key(pid, secret)
+        if problem and problem != "missing":
+            raise LLMAccessError(400, _key_problem_message(pid, problem))
+        cleaned[env_var] = secret
+    return cleaned
+
+
+def _iter_exceptions(exc: BaseException) -> Iterable[BaseException]:
+    seen: set = set()
+    stack: List[Optional[BaseException]] = [exc]
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        yield current
+        stack.append(getattr(current, "__cause__", None))
+        stack.append(getattr(current, "__context__", None))
+
+
+def _status_of(exc: BaseException) -> Optional[int]:
+    for attr in ("status_code", "status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    response = getattr(exc, "response", None)
+    if response is not None:
+        code = getattr(response, "status_code", None)
+        if isinstance(code, int):
+            return code
+    return None
+
+
+def explain_provider_failure(
+    exc: BaseException,
+    provider_id: Optional[str] = None,
+) -> Optional[LLMAccessError]:
+    """把上游 401/403 收成不含密钥的可操作说明。其他异常返回 None。"""
+    pid = _normalize_provider_id(provider_id or get_provider_id())
+    status: Optional[int] = None
+    blob_parts: List[str] = []
+    for current in _iter_exceptions(exc):
+        code = _status_of(current)
+        name = type(current).__name__.lower()
+        if code in (401, 403) and status is None:
+            status = code
+        if status is None and "authentication" in name:
+            status = 401
+        if status is None and "permission" in name:
+            status = 403
+        blob_parts.append(name)
+        blob_parts.append(str(current).lower())
+    blob = " ".join(blob_parts)
+    if status is None:
+        if any(
+            token in blob
+            for token in (
+                "身份验证失败",
+                "invalid api key",
+                "incorrect api key",
+                "invalid_api_key",
+                "authenticationerror",
+                "unauthorized",
+            )
+        ):
+            status = 401
+        elif any(token in blob for token in ("permissiondenied", "forbidden", "access denied")):
+            status = 403
+    if status not in (401, 403):
+        return None
+    if status == 401:
+        reason = "身份验证失败，密钥被供应商拒绝"
+    else:
+        reason = "供应商拒绝访问（权限不足或模型未开通）"
+    return LLMAccessError(
+        status,
+        (
+            f"{provider_label(pid)} 调用失败：HTTP {status} {reason}。"
+            f"请核对 {credential_hint(pid)} 是否属于该供应商且仍然有效，"
+            "在 backend/.env 或设置页更新后保存，再重新发起对话。"
+        ),
+    )
+
+
+def scrub_secrets(text: str) -> str:
+    """从将要返回或写入日志的文本里去掉密钥。"""
+    if not text:
+        return text
+    redacted = text
+    seen: set = set()
+    for pid in list(PROVIDERS.keys()):
+        key = get_api_key(pid)
+        if key and len(key) >= 8 and key not in seen:
+            seen.add(key)
+            redacted = redacted.replace(key, "***")
+    redacted = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{8,}", r"\1***", redacted)
+    redacted = re.sub(r"\b[A-Za-z0-9]{16,}\.[A-Za-z0-9]{8,}\b", "***", redacted)
+    return redacted
 
 
 def get_api_key(provider_id: Optional[str] = None) -> Optional[str]:
     """获取 API Key。通义千问同时认 ALIBABA_API_KEY 与阿里云示例中的 DASHSCOPE_API_KEY。"""
     pid = provider_id if provider_id is not None else get_provider_id()
     if pid == "alibaba":
-        a = (os.getenv("ALIBABA_API_KEY") or "").strip()
+        a = clean_secret(os.getenv("ALIBABA_API_KEY"))
         if a:
             return a
-        d = (os.getenv("DASHSCOPE_API_KEY") or "").strip()
-        return d or None
+        return clean_secret(os.getenv("DASHSCOPE_API_KEY"))
+    if pid == "bytedance":
+        ark = clean_secret(os.getenv("ARK_API_KEY"))
+        if ark:
+            return ark
+        return clean_secret(os.getenv("BYTEDANCE_API_KEY"))
     config = PROVIDERS.get(pid, PROVIDERS["alibaba"])
-    v = (os.getenv(config.api_key_env) or "").strip()
-    return v or None
+    return clean_secret(os.getenv(config.api_key_env))
+
+
+def get_freellm_base_url() -> str:
+    """FreeLLMAPI 自托管 OpenAI 兼容根路径。文档默认 http://localhost:3001/v1。"""
+    raw = (os.getenv("FREELLM_BASE_URL") or "http://127.0.0.1:3001/v1").strip()
+    if not raw.endswith("/"):
+        raw += "/"
+    return raw
 
 
 def get_ollama_base_url() -> str:
@@ -614,7 +1050,12 @@ def get_llm_kwargs(
     pid = provider_id or get_provider_id()
     config = PROVIDERS.get(pid) or get_provider_config()
     resolved_key = api_key or get_api_key(pid if provider_id else None)
-    base_url = get_alibaba_base_url() if pid == "alibaba" else config.base_url
+    if pid == "alibaba":
+        base_url = get_alibaba_base_url()
+    elif pid == "freellm":
+        base_url = get_freellm_base_url()
+    else:
+        base_url = config.base_url
 
     if pid == "ollama":
         resolved_key = resolved_key or (os.getenv("OLLAMA_API_KEY") or "ollama")
@@ -628,16 +1069,13 @@ def get_llm_kwargs(
             "max_tokens": 1024,
         }
 
-    if not resolved_key:
-        hint = (
-            "ALIBABA_API_KEY 或 DASHSCOPE_API_KEY"
-            if pid == "alibaba"
-            else config.api_key_env
-        )
-        logger.warning(f"{hint} not set! LLM calls will fail.")
+    if pid != "ollama":
+        problem = classify_api_key(pid, resolved_key)
+        if problem:
+            raise LLMAccessError(400, _key_problem_message(pid, problem))
 
     kwargs = {
-        "api_key": resolved_key or "sk-placeholder",
+        "api_key": resolved_key,
         "base_url": base_url,
         "model": model or get_current_model(),
         "temperature": temperature,
@@ -662,13 +1100,28 @@ def get_chat_llm(
     provider_id: Optional[str] = None,
 ):
     """
-    获取 ChatOpenAI 实例（便捷方法）。
-    
+    获取聊天 LLM 实例。
+
+    默认走 DeepSeek Harness（DshChatModel）。紧急回滚：AI_RUNTIME=legacy
+    时回退到 ChatOpenAI（OpenAI 兼容直连）。
+
     用法:
         from core.llm_provider import get_chat_llm
         llm = get_chat_llm(temperature=0.5)
     """
+    runtime = (os.getenv("AI_RUNTIME") or "dsh").strip().lower()
+    if runtime != "legacy":
+        from core.dsh_chat_model import build_dsh_chat_model
+
+        return build_dsh_chat_model(
+            temperature=temperature,
+            model=model,
+            streaming=streaming,
+            provider_id=provider_id,
+        )
+
     from langchain_openai import ChatOpenAI
+
     args = get_llm_kwargs(
         temperature=temperature,
         model=model,
@@ -676,7 +1129,7 @@ def get_chat_llm(
         api_key=api_key,
         provider_id=provider_id,
     )
-    logger.info(f"🔵 Generating with LLM Model: {args.get('model')}")
+    logger.info(f"🔵 Generating with LLM Model (legacy ChatOpenAI): {args.get('model')}")
     return ChatOpenAI(**args)
 
 
