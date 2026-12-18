@@ -757,3 +757,18 @@ def execute_edit_script(
         message=f"✅ 剪辑脚本执行成功，共 {len(executed)} 步",
         metadata={"executed": executed},
     )
+
+
+from agents.tool_wrap import as_langchain_tool
+
+cut_video_segment_tool = as_langchain_tool(cut_video_segment)
+split_video_tool = as_langchain_tool(split_video)
+merge_clips_tool = as_langchain_tool(merge_clips)
+change_video_speed_tool = as_langchain_tool(change_video_speed)
+overlay_video_tool = as_langchain_tool(overlay_video)
+add_text_overlay_tool = as_langchain_tool(add_text_overlay)
+apply_video_filter_tool = as_langchain_tool(apply_video_filter)
+extract_audio_track_tool = as_langchain_tool(extract_audio_track)
+replace_audio_track_tool = as_langchain_tool(replace_audio_track)
+generate_opencut_project_tool = as_langchain_tool(generate_opencut_project)
+execute_edit_script_tool = as_langchain_tool(execute_edit_script)

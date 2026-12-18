@@ -5,6 +5,7 @@ from tools.script_tools import generate_script
 from tools.copywriting_tools import generate_copywriting
 from tools.moderation_tools import check_content
 from tools.web_search_tools import search_web
+from tools.douyin_cli_tools import DOUYIN_CLI_TOOLS
 from utils.logger import setup_logger
 
 logger = setup_logger("general_agent")
@@ -27,7 +28,11 @@ def _build_agent() -> BaseAgent:
         "根据上下文合理推断用户意图，直接执行并输出成品。\n"
         "如有假设，在输出开头用一句话说明（例如：我理解您想要一张宣传海报，以下是生成结果）。\n\n"
         "**图片编辑：** 当用户要求修改、编辑已有图片（换背景、局部重绘、去物体、扩图等），"
-        "使用 edit_image 工具，传入 source_image_url 与对应 mode（instruction/inpaint/remove/outpaint）。"
+        "使用 edit_image 工具，传入 source_image_url 与对应 mode（instruction/inpaint/remove/outpaint）。\n\n"
+        "**抖音官方 CLI：** 用户问抖音是否安装、是否登录、或自己的作品时，"
+        "调用 douyin_cli_status 或 douyin_cli_video_list。"
+        "1.0.12 不能上传或发布。未登录时把工具返回的 auth login --begin 和 auth login --complete 告诉用户，"
+        "不要自己执行交互式登录，不要声称已经发布、正在上传或审核中。"
     )
     agent = BaseAgent(
         name="CreativeAgent",
@@ -47,6 +52,7 @@ def _build_agent() -> BaseAgent:
         generate_script,
         generate_copywriting,
         check_content,
+        *DOUYIN_CLI_TOOLS,
     ]
     agent.tools.extend(attach_mcp_tools(tools))
     logger.info("[general_agent] built agent_id=%s tools=%d", AGENT_ID, len(agent.tools))

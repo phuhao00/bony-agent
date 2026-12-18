@@ -1,5 +1,6 @@
 "use client";
 
+import ChatModelSelect from "@/app/components/ChatModelSelect";
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
 import {
     MoodPermissionDropdown,
@@ -50,9 +51,12 @@ type ChatEmptyHeroProps = {
   canSubmit: boolean;
   onSubmit: () => void;
   onStop: () => void;
-  onApplyPrompt: (text: string) => void;
+  onApplyPrompt: (text: string, capabilityId?: string) => void;
   chatVoiceTip: string | null;
   assistantPicker?: ReactNode;
+  composerTop?: ReactNode;
+  quickStarts?: { id: string; label: string }[];
+  companionNote?: string | null;
 };
 
 export function ChatEmptyHero({
@@ -79,6 +83,9 @@ export function ChatEmptyHero({
   onApplyPrompt,
   chatVoiceTip,
   assistantPicker,
+  composerTop,
+  quickStarts,
+  companionNote,
 }: ChatEmptyHeroProps) {
   return (
     <div className="relative flex min-h-[calc(100dvh-7.5rem)] w-full flex-col">
@@ -117,7 +124,13 @@ export function ChatEmptyHero({
               {chatVoiceTip}
             </div>
           ) : null}
+          {companionNote ? (
+            <p className="mb-3 text-center text-[13px] font-medium text-[color:var(--foreground)]">
+              {companionNote}
+            </p>
+          ) : null}
           <div className="card-surface overflow-visible rounded-[24px] shadow-[0_16px_56px_-18px_rgba(0,0,0,0.12)] ring-1 ring-[color:color-mix(in_srgb,var(--foreground)_7%,transparent)] transition-[box-shadow,ring-color,transform] focus-within:-translate-y-0.5 focus-within:shadow-[0_22px_64px_-16px_rgba(0,0,0,0.16)] focus-within:ring-2 focus-within:ring-[color:rgba(255,149,0,0.26)] dark:shadow-[0_18px_56px_-20px_rgba(0,0,0,0.62)]">
+            {composerTop}
             <MultimodalInput
               ref={multimodalRef}
               inputRef={inputRef}
@@ -128,6 +141,7 @@ export function ChatEmptyHero({
               files={attachedFiles}
               onFilesChange={onFilesChange}
               placeholder={placeholder}
+              disabled={isLoading}
               className="min-h-[4.5rem] px-5 pt-5 text-[15px] leading-relaxed sm:min-h-[5rem] sm:text-base"
             />
             <div className="flex items-center justify-between gap-2 border-t border-[color:var(--separator-subtle)] px-4 py-3 sm:px-5">
@@ -145,6 +159,7 @@ export function ChatEmptyHero({
                   iconOnlyTrigger
                   triggerClassName="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] px-2.5 text-[color:var(--foreground)] shadow-sm transition-colors hover:bg-[var(--nav-active-fill)]"
                 />
+                <ChatModelSelect />
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <button
@@ -182,7 +197,7 @@ export function ChatEmptyHero({
                     title={t("chat.start")}
                     onClick={onSubmit}
                     disabled={isLoading || !canSubmit}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--chrome-rail-bg)] text-[color:var(--foreground)] shadow-sm ring-1 ring-[color:var(--separator-subtle)] transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35 disabled:ring-0"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--accent)] text-white shadow-sm transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
                   </button>
@@ -202,19 +217,19 @@ export function ChatEmptyHero({
             {t("chat.heroQuickStart")}
           </p>
           <div className="flex flex-wrap justify-center gap-2.5">
-            {HERO_PROMPT_KEYS.map((key) => {
-              const label = t(key);
-              return (
+            {(quickStarts && quickStarts.length > 0
+              ? quickStarts
+              : HERO_PROMPT_KEYS.map((key) => ({ id: key, label: t(key) }))
+            ).map((item) => (
                 <button
-                  key={key}
+                  key={item.id}
                   type="button"
-                  onClick={() => onApplyPrompt(label)}
-                  className="max-w-full rounded-2xl border border-[color:var(--separator-subtle)] bg-[var(--card-surface)] px-4 py-2.5 text-left text-[13px] leading-snug text-[color:var(--foreground)] shadow-sm transition-colors hover:border-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] hover:bg-[var(--nav-active-fill)] sm:max-w-[16rem]"
+                  onClick={() => onApplyPrompt(item.label, quickStarts ? item.id : undefined)}
+                  className="max-w-full rounded-2xl border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-4 py-2.5 text-left text-[13px] leading-snug text-[color:var(--foreground)] shadow-sm transition-colors hover:border-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] hover:bg-[var(--nav-active-fill)] sm:max-w-[16rem]"
                 >
-                  {label}
+                  {item.label}
                 </button>
-              );
-            })}
+              ))}
           </div>
         </div>
       </div>

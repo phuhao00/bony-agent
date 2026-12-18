@@ -11,22 +11,33 @@ const RE_STORAGE_VIDEO =
 const RE_BACKEND_MEDIA_PATH =
   /\/media\/([^\s"'>\n]+\.(?:jpg|jpeg|png|gif|webp|mp4|webm|mov|avi))/gi;
 
-/** 从后端工具返回文本中提取可展示的 /api/media 哨兵行（去重） */
+/** 从后端工具返回文本中提取可展示的媒体哨兵行（去重） */
 export function buildA2uiLinesFromToolText(text: string): string[] {
   if (!text || typeof text !== "string") return [];
   const out: string[] = [];
   const seen = new Set<string>();
-  const add = (kind: "image" | "video", filename: string) => {
-    const line = `A2UI_MEDIA:${kind}:/api/media/${filename}`;
+  const add = (kind: "image" | "video", url: string) => {
+    const clean = url.trim();
+    if (!clean || clean === "/") return;
+    const line = `A2UI_MEDIA:${kind}:${clean}`;
     if (seen.has(line)) return;
     seen.add(line);
     out.push(line);
   };
-  for (const m of text.matchAll(RE_STORAGE_IMAGE)) add("image", m[1].replace(/\\/g, "/"));
-  for (const m of text.matchAll(RE_STORAGE_VIDEO)) add("video", m[1].replace(/\\/g, "/"));
+  for (const m of text.matchAll(RE_STORAGE_IMAGE)) add("image", `/api/media/${m[1].replace(/\\/g, "/")}`);
+  for (const m of text.matchAll(RE_STORAGE_VIDEO)) add("video", `/api/media/${m[1].replace(/\\/g, "/")}`);
   for (const m of text.matchAll(RE_BACKEND_MEDIA_PATH)) {
     const fn = m[1].replace(/\\/g, "/");
     add(/\.(mp4|webm|mov|avi)$/i.test(fn) ? "video" : "image", `/api/media/${fn}`);
+  }
+  for (const m of text.matchAll(/https?:\/\/[^\s"'>\n]+\.(?:jpg|jpeg|png|gif|webp)(?:\?[^\s"'>\n]*)?/gi)) {
+    add("image", m[0]);
+  }
+  for (const m of text.matchAll(/https?:\/\/[^\s"'>\n]+\.(?:mp4|webm|mov|avi)(?:\?[^\s"'>\n]*)?/gi)) {
+    add("video", m[0]);
+  }
+  for (const m of text.matchAll(/^A2UI_MEDIA:(image|video):(\S+)$/gm)) {
+    add(m[1] as "image" | "video", m[2]);
   }
   return out;
 }

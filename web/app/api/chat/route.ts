@@ -36,14 +36,14 @@ async function getProviderConfig() {
       cache: "no-store",
     });
     if (!res.ok) {
-      const envApiKey = process.env.OPENROUTER_API_KEY;
-      const envModel = process.env.LLM_MODEL || 'openai/gpt-4o';
       return {
-        provider: 'openrouter',
-        apiKey: envApiKey,
-        model: envModel,
-        baseUrl: 'https://openrouter.ai/api/v1',
-        providerName: 'OpenRouter',
+        provider: "",
+        apiKey: "",
+        model: "",
+        baseUrl: "",
+        providerName: undefined,
+        envVar: "",
+        configError: `供应商配置接口返回 ${res.status}`,
       };
     }
     const data = await res.json();
@@ -61,14 +61,17 @@ async function getProviderConfig() {
           ).trim()
         : "";
 
+    const envVar = typeof providerInfo?.env_var === "string" ? providerInfo.env_var : "";
     const apiKey =
       (providerInfo?.api_key_value || "").trim() ||
       dashFromExtras ||
-      process.env[providerInfo?.env_var || ""] ||
+      (envVar ? (process.env[envVar] || "").trim() : "") ||
       (currentId === "alibaba"
-        ? process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY
-        : undefined) ||
-      process.env.OPENROUTER_API_KEY;
+        ? (process.env.DASHSCOPE_API_KEY || process.env.ALIBABA_API_KEY || "").trim()
+        : "") ||
+      (currentId === "bytedance"
+        ? (process.env.ARK_API_KEY || process.env.BYTEDANCE_API_KEY || "").trim()
+        : "");
 
     let model = data.current?.model;
     if (!model || model === '<default>') {
@@ -83,20 +86,53 @@ async function getProviderConfig() {
       model,
       baseUrl,
       providerName: typeof providerInfo?.name === "string" ? providerInfo.name : undefined,
+      envVar,
+      configError: "",
     };
   } catch (e) {
-    console.error("Failed to fetch config from backend, falling back to env", e);
+    console.error("Failed to fetch config from backend", e);
     return {
-      provider: 'openrouter',
-      apiKey: process.env.OPENROUTER_API_KEY,
-      model: process.env.LLM_MODEL || 'openai/gpt-4o',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      providerName: 'OpenRouter',
+      provider: "",
+      apiKey: "",
+      model: "",
+      baseUrl: "",
+      providerName: undefined,
+      envVar: "",
+      configError: e instanceof Error ? e.message : "无法读取供应商配置",
     };
   }
 }
 
 /** 上游 LLM 密钥无效/过期等，不应伪装成 500「服务没响应」 */
+function describeUpstreamChatFailure(
+  provider: string,
+  providerName: string | undefined,
+  envVar: string | undefined,
+  err: unknown,
+): string {
+  const label = providerName ? `${providerName}（${provider}）` : provider || "当前供应商";
+  const message = err instanceof Error ? err.message : String(err);
+  const lower = message.toLowerCase();
+  if (
+    /(?:^|\D)429(?:\D|$)/.test(message) ||
+    lower.includes("rate limit") ||
+    message.includes("限流") ||
+    message.includes("冷却")
+  ) {
+    return `${label} 调用失败：HTTP 429，模型正在限流或冷却。`;
+  }
+  if (
+    lower.includes("unauthorized") ||
+    lower.includes("invalid api key") ||
+    lower.includes("incorrect api key") ||
+    /(?:^|\D)401(?:\D|$)/.test(message) ||
+    /(?:^|\D)403(?:\D|$)/.test(message)
+  ) {
+    return `${label} 鉴权失败。请检查 ${envVar || "该供应商的 API 密钥环境变量"}。`;
+  }
+  return `${label} 调用失败。`;
+}
+
 function isLikelyLlmAuthFailure(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   const lower = msg.toLowerCase();
@@ -401,7 +437,14 @@ export async function POST(req: Request) {
 
     const provider = config.provider;
     const model = config.model;
-    const { apiKey, baseUrl, providerName } = config;
+    const { apiKey, baseUrl, providerName, envVar } = config;
+    if (!provider || config.configError) {
+      const why = config.configError || "未读到当前供应商";
+      return Response.json(
+        { error: `无法确认当前模型供应商。${why}` },
+        { status: 503, headers: { "Content-Type": "application/json" } },
+      );
+    }
 
     // Convert simple {role, content} messages to ModelMessage format
     const modelMessages = messages.map((m: any) => ({
@@ -429,14 +472,19 @@ export async function POST(req: Request) {
     );
 
     if (!apiKey) {
-      const label =
-        providerName ||
-        (provider === "alibaba" ? "阿里通义千问（DashScope）" : provider);
+      const label = providerName ? `${providerName}（${provider}）` : provider;
+      const slot =
+        envVar ||
+        (provider === "alibaba"
+          ? "ALIBABA_API_KEY 或 DASHSCOPE_API_KEY"
+          : provider === "bytedance"
+            ? "ARK_API_KEY 或 BYTEDANCE_API_KEY"
+            : "该供应商的 API 密钥环境变量");
       return Response.json(
         {
-          error: `${label} 的 API Key 未读到。请在「设置」中配置 ALIBABA_API_KEY 或 DASHSCOPE_API_KEY（通义），保存后重试；并确认后端已重启且能访问 ${BACKEND_URL}/config/provider。`,
+          error: `未配置 ${label} 的 API 密钥。请设置 ${slot}。`,
         },
-        { status: 401, headers: { "Content-Type": "application/json" } },
+        { status: 400, headers: { "Content-Type": "application/json" } },
       );
     }
 
@@ -915,7 +963,13 @@ export async function POST(req: Request) {
 
           controller.close();
         } catch (err) {
-          controller.error(err);
+          const visible = describeUpstreamChatFailure(provider, providerName, envVar, err);
+          try {
+            controller.enqueue(encoder.encode(visible));
+            controller.close();
+          } catch {
+            controller.error(err);
+          }
         }
       },
     });

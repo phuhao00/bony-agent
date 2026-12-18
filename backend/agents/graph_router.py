@@ -1,4 +1,10 @@
-"""Graph Router — select Orchestrator / Planning / Chat graph."""
+"""Main-chat tool routing.
+
+Every main-chat turn is one DeepSeek Harness session (graph_id=chat).
+A selected capability, or a keyword hit, only chooses which tool bundle
+that session carries. This module does not start an orchestrator, a
+supervisor, or a classification model.
+"""
 
 from __future__ import annotations
 
@@ -6,36 +12,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from agents.chat_request import ChatRequest
-from agents.publish_routing import is_video_generation_publish_request
+from agents.router import IntentRouter
 from core.assistant_intent_resolver import resolve_assistant_intent
 
-GraphId = Literal["orchestrator", "planning", "chat"]
-
-_PLANNING_KEYWORDS = [
-    "分步", "规划", "完整流程", "多步", "plan and execute", "planning",
-    "先规划", "步骤", "流水线创作",
-]
-
-# 强制 Agent 冲突覆盖：当用户当前在图片编辑 Agent，但输入明显是“生成新图”时，
-# 忽略强制 Agent，交给 Orchestrator 重新路由到 media_agent。
-_IMAGE_GENERATION_SIGNALS = [
-    "生成", "画一张", "画个", "做一张图", "做张图", "生成图片", "生成一张图",
-    "生成图", "文生图", "封面图", "头图", "banner", "海报", "宣传图",
-    "配图", "插图", "主图",
-]
-_IMAGE_EDIT_SIGNALS = [
-    "编辑", "修改", "修图", "改图", "去水印", "换背景", "换衣服",
-    "局部重绘", "扩图", "超分", "高清修复", "参考图", "抠图", "移除",
-    "去掉", "inpaint", "outpaint", "upscale", "watermark",
-]
-
-
-def _looks_like_image_generation(text: str) -> bool:
-    """输入是否更像生成新图，而非编辑已有图片。"""
-    text = text.lower()
-    has_generation = any(kw.lower() in text for kw in _IMAGE_GENERATION_SIGNALS)
-    has_edit = any(kw.lower() in text for kw in _IMAGE_EDIT_SIGNALS)
-    return has_generation and not has_edit
+GraphId = Literal["chat"]
 
 
 @dataclass
@@ -47,43 +27,49 @@ class GraphRouteResult:
     use_publish_pipeline: bool = False
 
 
+def _keyword_tool_bundle(user_text: str) -> GraphRouteResult | None:
+    """Pick a tool bundle from keywords. Never calls the classification model."""
+    specialist = resolve_assistant_intent(user_text)
+    if specialist is not None:
+        return GraphRouteResult(
+            graph_id="chat",
+            reason=specialist.reason,
+            confidence=specialist.confidence,
+            agent_id=specialist.agent_id,
+        )
+    keyword = IntentRouter()._keyword_route(user_text)
+    if keyword is None:
+        return None
+    return GraphRouteResult(
+        graph_id="chat",
+        reason=keyword.reason,
+        confidence=keyword.confidence,
+        agent_id=keyword.agent_id,
+    )
+
+
 def select_graph(req: ChatRequest) -> GraphRouteResult:
-    user_text = req.resolved_input()
-    hint = (req.graph_hint or "auto").strip().lower()
+    """Route the main chat onto one Harness turn and a tool bundle.
 
-    if hint in {"orchestrator", "planning", "chat"}:
-        return GraphRouteResult(graph_id=hint, reason="graph_hint")
-
+    ``agent_id`` is an internal tool-bundle id. Callers must not show it
+    as a collaborating agent. ``graph_hint`` values such as orchestrator
+    or planning are ignored: this path does not leave the Harness turn.
+    """
     if req.agent_id:
-        # 图片编辑 Agent 被强制选中时，若用户输入明显是生成新图，
-        # 交给 Orchestrator 重新选择 media_agent，避免“无源图无法生成”的回复。
-        if req.agent_id == "image_edit_agent" and _looks_like_image_generation(user_text):
-            return GraphRouteResult(
-                graph_id="orchestrator",
-                reason="generation_overrides_forced_image_edit",
-                confidence=0.92,
-            )
         return GraphRouteResult(
             graph_id="chat",
             reason="forced_agent_id",
             agent_id=req.agent_id,
         )
 
-    if any(kw in user_text for kw in _PLANNING_KEYWORDS):
-        return GraphRouteResult(graph_id="planning", reason="keyword_planning", confidence=0.92)
+    user_text = req.resolved_input()
+    if user_text:
+        keyword_route = _keyword_tool_bundle(user_text)
+        if keyword_route is not None:
+            return keyword_route
 
-    assistant_candidate = resolve_assistant_intent(user_text)
-    if assistant_candidate:
-        return GraphRouteResult(
-            graph_id="chat",
-            reason=assistant_candidate.reason,
-            confidence=assistant_candidate.confidence,
-            agent_id=assistant_candidate.agent_id,
-        )
-
-    use_pipeline = is_video_generation_publish_request(user_text)
     return GraphRouteResult(
-        graph_id="orchestrator",
-        reason="default_multi_agent" if not use_pipeline else "video_publish_orchestrator",
-        use_publish_pipeline=use_pipeline,
+        graph_id="chat",
+        reason="direct_deepseek_session",
+        agent_id=None,
     )

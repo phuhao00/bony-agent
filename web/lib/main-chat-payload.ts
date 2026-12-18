@@ -41,12 +41,15 @@ export function buildMainChatStreamPayload(input: {
   messages: MainChatStreamMessage[];
   preferences: AgentChatPreferences;
   workspaceContext?: WorkspaceContextPayload;
+  agentId?: string | null;
 }) {
+  const agentId = (input.agentId || "").trim();
   const body: {
     messages: MainChatStreamMessage[];
     mode: "multi";
     preferences: AgentChatPreferences;
-    graph_hint: "auto";
+    graph_hint: "chat";
+    agent_id?: string;
     workspace_context?: WorkspaceContextPayload;
   } = {
     messages: input.messages.map((message) => ({
@@ -55,8 +58,9 @@ export function buildMainChatStreamPayload(input: {
     })),
     mode: "multi",
     preferences: input.preferences,
-    graph_hint: "auto",
+    graph_hint: "chat",
   };
+  if (agentId) body.agent_id = agentId;
   const workspaceContext = input.workspaceContext
     ? buildMainChatWorkspaceContext({
         sourceMessageId: input.workspaceContext.source_message_id,

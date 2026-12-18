@@ -83,6 +83,12 @@ class DshChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         from core.dsh_runtime import run_completion
+        from core.llm_provider import (
+            LLMAccessError,
+            access_failure_from_result,
+            as_llm_access_error,
+            recover_from_access_error,
+        )
 
         system_prompt, user_prompt = messages_to_prompt(messages)
         if not user_prompt and system_prompt:
@@ -94,9 +100,41 @@ class DshChatModel(BaseChatModel):
             len(user_prompt),
             bool(system_prompt),
         )
-        result = run_completion(user_prompt, system_prompt=system_prompt)
+
+        def _run_once():
+            result = run_completion(user_prompt, system_prompt=system_prompt)
+            failure = access_failure_from_result(result)
+            if failure is not None:
+                raise failure
+            return result
+
+        notice = ""
+        try:
+            result = _run_once()
+        except Exception as exc:
+            access_exc = exc if isinstance(exc, LLMAccessError) else as_llm_access_error(exc)
+            if access_exc is None:
+                raise
+            notice = recover_from_access_error(access_exc) or ""
+            if not notice:
+                raise access_exc from exc
+            try:
+                result = _run_once()
+            except Exception as second:
+                second_access = (
+                    second if isinstance(second, LLMAccessError) else as_llm_access_error(second)
+                )
+                if second_access is None:
+                    raise
+                raise LLMAccessError(
+                    second_access.status_code,
+                    f"{notice}\n{second_access.safe_message}",
+                ) from second
+
         text = result if isinstance(result, str) else getattr(result, "final_response", None)
         text = str(text or "").strip()
+        if notice:
+            text = f"{notice}\n\n{text}".strip()
         if stop:
             for token in stop:
                 if token and token in text:
@@ -125,26 +163,71 @@ class DshChatModel(BaseChatModel):
         from langchain_core.outputs import ChatGenerationChunk
 
         from core.dsh_runtime import iter_completion_chunks
+        from core.llm_provider import LLMAccessError, as_llm_access_error, recover_from_access_error
 
         system_prompt, user_prompt = messages_to_prompt(messages)
         if not user_prompt and system_prompt:
             user_prompt = system_prompt
             system_prompt = None
-        for piece in iter_completion_chunks(user_prompt, system_prompt=system_prompt):
+
+        def _one_chunk(piece: str):
+            text = piece
+            stop_hit = False
             if stop:
                 for token in stop:
-                    if token and token in piece:
-                        piece = piece.split(token, 1)[0]
-                        if piece:
-                            chunk = ChatGenerationChunk(message=AIMessageChunk(content=piece))
-                            if run_manager:
-                                run_manager.on_llm_new_token(piece)
-                            yield chunk
-                        return
-            chunk = ChatGenerationChunk(message=AIMessageChunk(content=piece))
+                    if token and token in text:
+                        text = text.split(token, 1)[0]
+                        stop_hit = True
+                        break
+            if not text and not stop_hit:
+                return None, False
+            if not text:
+                return None, True
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=text))
             if run_manager:
-                run_manager.on_llm_new_token(piece)
-            yield chunk
+                run_manager.on_llm_new_token(text)
+            return chunk, stop_hit
+
+        def _pump() -> Iterator[Any]:
+            for piece in iter_completion_chunks(user_prompt, system_prompt=system_prompt):
+                chunk, stop_hit = _one_chunk(piece)
+                if chunk is not None:
+                    yield chunk
+                if stop_hit:
+                    return
+
+        notice = ""
+        emitted = False
+        try:
+            for chunk in _pump():
+                emitted = True
+                yield chunk
+            return
+        except Exception as exc:
+            if emitted:
+                raise
+            access_exc = exc if isinstance(exc, LLMAccessError) else as_llm_access_error(exc)
+            if access_exc is None:
+                raise
+            notice = recover_from_access_error(access_exc) or ""
+            if not notice:
+                raise access_exc from exc
+
+        lead, _ = _one_chunk(f"{notice}\n\n")
+        if lead is not None:
+            yield lead
+        try:
+            yield from _pump()
+        except Exception as second:
+            second_access = (
+                second if isinstance(second, LLMAccessError) else as_llm_access_error(second)
+            )
+            if second_access is None:
+                raise
+            raise LLMAccessError(
+                second_access.status_code,
+                f"{notice}\n{second_access.safe_message}",
+            ) from second
 
 
 def build_dsh_chat_model(

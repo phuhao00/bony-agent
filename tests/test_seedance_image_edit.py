@@ -7,25 +7,17 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 
-def test_seedance_model_registered():
-    from core.media_models import get_all_media_models
+def test_image_edit_catalog_is_deepseek_text_only():
+    from core.media_models import get_all_media_models, get_current_media_model
 
     models = get_all_media_models()["image_edit"]
     ids = {m["id"] for m in models}
-    assert "seedance/gpt-image-2-image-to-image" in ids
-
-
-def test_image_edit_cross_provider_selection():
-    """LLM provider=alibaba 时，image_edit 仍可选中 seedance 模型。"""
-    from core.media_models import get_all_media_models, get_current_media_model
-
+    assert ids == {"deepseek/text-only"}
+    assert "seedance/gpt-image-2-image-to-image" not in ids
     with patch.dict(os.environ, {"LLM_PROVIDER": "alibaba"}):
         selected = get_current_media_model("image_edit")
-    # 默认仍应是万相；但我们要确认 seedance 模型在候选中
-    all_models = {m["id"] for m in get_all_media_models()["image_edit"]}
-    assert "seedance/gpt-image-2-image-to-image" in all_models
-    # 确认万相仍是默认选中
-    assert selected["id"] == "alibaba/wanx2.1-imageedit"
+    assert selected["id"] == "deepseek/text-only"
+    assert "万相" not in selected["name"]
 
 
 def test_edit_via_seedance_missing_key():

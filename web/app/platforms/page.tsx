@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import DouyinCliStatus, { useDouyinCliStatus } from "../components/DouyinCliStatus";
 
 interface Platform {
   platform_id: string;
@@ -43,6 +44,7 @@ export default function PlatformConnections() {
   const [cookieInput, setCookieInput] = useState("");
   const [requiredCookies, setRequiredCookies] = useState<string[]>([]);
   const [manualInstructions, setManualInstructions] = useState<string[]>([]);
+  const douyinCli = useDouyinCliStatus();
 
   useEffect(() => {
     loadPlatforms();
@@ -315,6 +317,7 @@ export default function PlatformConnections() {
   };
 
   const closeModal = () => {
+    void douyinCli.refresh();
     setSelectedPlatform(null);
     setManualMode(false);
     setCookieInput("");
@@ -396,8 +399,8 @@ export default function PlatformConnections() {
           </svg>
         </button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">平台连接</h1>
-          <p className="text-gray-500 text-sm mt-1">管理您的社交媒体发布渠道</p>
+          <h1 className="text-2xl font-bold text-[color:var(--foreground)]">平台连接</h1>
+          <p className="text-sm mt-1 text-[color:var(--label-secondary)]">管理您的社交媒体发布渠道</p>
         </div>
       </header>
 
@@ -407,17 +410,12 @@ export default function PlatformConnections() {
           <div
             key={platform.platform_id}
             onClick={() => openModal(platform)}
-            className={`
-                            cursor-pointer group relative flex flex-col items-center justify-center p-6 rounded-2xl border transition-all duration-200
-                            ${
-                              platform.connected
-                                ? "bg-white border-green-200 shadow-sm hover:shadow-md hover:border-green-300"
-                                : "bg-white border-gray-100 shadow-sm hover:shadow-md hover:border-blue-200 hover:-translate-y-1"
-                            }
-                        `}
+            className="card-surface group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-[color:var(--separator-subtle)] p-6 transition-all duration-200 hover:border-[color:var(--accent)]"
           >
             <div className="absolute top-3 right-3">
-              {platform.connected ? (
+              {platform.platform_id === "douyin" ? (
+                <div className={`w-2.5 h-2.5 rounded-full ${douyinCli.state?.logged_in ? "bg-green-500" : "bg-slate-300"}`} />
+              ) : platform.connected ? (
                 <div className="w-2.5 h-2.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]" />
               ) : (
                 <div className="w-2.5 h-2.5 rounded-full bg-gray-200 group-hover:bg-gray-300" />
@@ -439,11 +437,20 @@ export default function PlatformConnections() {
               })()}
             </div>
 
-            <h3 className="font-semibold text-gray-800 mb-1">
+            <h3 className="mb-1 font-semibold text-[color:var(--foreground)]">
               {platform.platform_name}
             </h3>
 
-            {platform.connected ? (
+            {platform.platform_id === "douyin" ? (
+              douyinCli.state?.installed ? (
+                <div className="text-center">
+                  <p className="text-xs font-medium text-[color:var(--foreground)]">已安装 {douyinCli.versionText}</p>
+                  <p className="mt-0.5 text-[11px] text-[color:var(--label-secondary)]">{douyinCli.phaseLabel}</p>
+                </div>
+              ) : (
+                <p className="text-center text-xs font-medium text-[color:var(--label-secondary)]">{douyinCli.badge}</p>
+              )
+            ) : platform.connected ? (
               <p className="text-xs text-green-600 font-medium">已连接</p>
             ) : (
               <p className="text-xs text-gray-400 font-medium flex items-center">
@@ -457,7 +464,7 @@ export default function PlatformConnections() {
       {/* Modal */}
       {selectedPlatform && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+          <div className={`bg-white rounded-2xl w-full shadow-2xl overflow-hidden ${selectedPlatform.platform_id === "douyin" ? "max-w-xl" : "max-w-md"}`}>
             {/* Header */}
             <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
               <div className="flex items-center gap-3">
@@ -475,15 +482,19 @@ export default function PlatformConnections() {
                 })()}
                 <div>
                   <h3 className="font-bold text-gray-800 text-lg">
-                    {selectedPlatform.connected
-                      ? "管理连接"
-                      : `连接 ${selectedPlatform.platform_name}`}
+                    {selectedPlatform.platform_id === "douyin"
+                      ? "抖音 CLI"
+                      : selectedPlatform.connected
+                        ? "管理连接"
+                        : `连接 ${selectedPlatform.platform_name}`}
                   </h3>
-                  {selectedPlatform.connected && (
+                  {selectedPlatform.platform_id === "douyin" ? (
+                    <p className="text-xs text-slate-500">{douyinCli.badge}</p>
+                  ) : selectedPlatform.connected ? (
                     <p className="text-xs text-green-600 flex items-center gap-1">
                       <Check size={10} /> 已连接
                     </p>
-                  )}
+                  ) : null}
                 </div>
               </div>
               <button
@@ -504,7 +515,22 @@ export default function PlatformConnections() {
                 </div>
               )}
 
-              {selectedPlatform.connected ? (
+              {selectedPlatform.platform_id === "douyin" ? (
+                <div className="space-y-4">
+                  <DouyinCliStatus />
+                  <p className="text-xs leading-5 text-gray-500">
+                    浏览器 Cookie 登录不能代替官方 CLI，也不会在这里直接发视频。
+                  </p>
+                  {selectedPlatform.connected && (
+                    <button
+                      onClick={() => handleDisconnect(selectedPlatform.platform_id)}
+                      className="w-full py-3 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-medium flex items-center justify-center gap-2"
+                    >
+                      <LogOut size={16} /> 断开旧的 Cookie 连接
+                    </button>
+                  )}
+                </div>
+              ) : selectedPlatform.connected ? (
                 // 已连接状态
                 <div>
                   <div className="bg-green-50 rounded-xl p-4 mb-6 flex items-center gap-4">

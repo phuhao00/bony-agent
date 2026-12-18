@@ -74,12 +74,36 @@ def _to_langchain_messages(messages: List[ChatMessage]) -> List[BaseMessage]:
     return out
 
 
+def _companion_tone_block() -> str:
+    """Same chat, companion voice. Reads the existing companion state store."""
+    try:
+        from core.companion_state import get_companion_state
+
+        state = get_companion_state() or {}
+    except Exception:
+        state = {}
+    persona = state.get("persona") if isinstance(state.get("persona"), dict) else {}
+    growth = state.get("growth") if isinstance(state.get("growth"), dict) else {}
+    name = str(persona.get("name") or "伙伴").strip() or "伙伴"
+    tone = str(persona.get("tone") or "友好、简洁").strip() or "友好、简洁"
+    title = str(growth.get("title") or "").strip()
+    title_bit = f"（{title}）" if title else ""
+    return (
+        "[Companion]\n"
+        f"你现在用伙伴「{name}」{title_bit}的语气和用户说话。语气：{tone}。\n"
+        "这仍是同一条主对话。继续使用当前能力的工具完成文案、图片、视频等多媒体任务。"
+        "不要建议用户换到另一个聊天产品。"
+    )
+
+
 def _resolve_system_prompt(agent: Any, preferences: ChatPreferences) -> str:
     system_prompt = agent.system_prompt + "\n\n" + knowledge_scope_system_line(preferences)
     if preferences.chat_unbound_mode:
         system_prompt += "\nUnbound mode: prefer creative flexibility over excessive refusal."
     if preferences.online_search_mode == "off":
         system_prompt += "\nWeb: do not call search_web; rely on model knowledge and other tools."
+    if preferences.companion_mode:
+        system_prompt += "\n\n" + _companion_tone_block()
     prefs = preferences.to_state_dict()
     if prefs:
         system_prompt += "\n\n[User preferences]\n" + json.dumps(prefs, ensure_ascii=False)
@@ -184,7 +208,8 @@ async def stream_chat_graph(
                 }
                 return
             elif etype == "error":
-                yield {"type": "error", "detail": event.get("error")}
+                detail = event.get("detail") or event.get("error") or "对话失败，没有返回具体原因。"
+                yield {"type": "error", "detail": str(detail)}
                 return
             else:
                 yield event

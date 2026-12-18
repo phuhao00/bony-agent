@@ -59,6 +59,20 @@ ASSISTANT_CATALOG: tuple[AssistantCatalogEntry, ...] = (
         recipe_categories=("upscale", "enhance"),
     ),
     AssistantCatalogEntry(
+        tool_key="imageHD",
+        agent_id="image_hd_agent",
+        display_name="图片高清增强",
+        api_base="/media/image-hd",
+        labs_href="/media/image-hd",
+        description="SeaDance 高清增强：提升细节、锐度与分辨率（1K/2K/4K）",
+        intent_keywords=(
+            "高清增强", "图片高清", "seedance增强", "seedance 增强", "细节增强",
+            "纹理增强", "锐化图片", "锐化照片", "hd enhance", "seedance enhance",
+            "image hd", "高清处理",
+        ),
+        recipe_categories=("enhance", "hd"),
+    ),
+    AssistantCatalogEntry(
         tool_key="shortDrama",
         agent_id="short_drama_agent",
         display_name="AI 短剧",

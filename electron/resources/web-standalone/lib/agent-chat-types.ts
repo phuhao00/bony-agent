@@ -5,9 +5,7 @@ export type GraphHint =
   | "auto"
   | "orchestrator"
   | "planning"
-  | "lobster"
-  | "chat"
-  | "claude_code";
+  | "chat";
 
 export type AgentChatPreferences = {
   onlineSearchMode?: string;

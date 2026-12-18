@@ -109,54 +109,20 @@ class DouyinConnector(BaseConnector):
         options: Dict[str, Any] = None,
         **kwargs
     ) -> PublishResult:
-        """
-        发布内容到抖音 (使用 Playwright 模拟浏览器操作)
-        """
-        # Handle legacy 'content' dictionary (for test_douyin_v5.py compatibility)
-        # Handle legacy 'content' dictionary (for test_douyin_v5.py compatibility)
-        if isinstance(content, dict):
-            legacy_content = content
-            content_type = legacy_content.get("type", content_type)
-            video_path = legacy_content.get("video_path")
-            desc = legacy_content.get("description", "")
-            title = legacy_content.get("title", title)
-        elif 'content' in kwargs and isinstance(kwargs['content'], dict):
-            legacy_content = kwargs['content']
-            content_type = legacy_content.get("type", content_type)
-            video_path = legacy_content.get("video_path")
-            desc = legacy_content.get("description", str(content))
-            title = legacy_content.get("title", title)
-        else:
-            video_path = media_urls[0] if media_urls else None
-            desc = str(content)
+        """按官方 douyin-open-cli 判断能否发布。未确认，或 CLI 不能上传时，不提交。"""
+        del content_type, title, content, media_urls, kwargs
+        from .douyin_open_cli import explain_publish
 
-        if content_type == "mixed" and media_urls:
-            content_type = self._detect_content_type(media_urls)
-            print(f"[Douyin] 智能识别 mixed -> {content_type}")
-
-        if content_type != "video":
-             return PublishResult(
-                success=False,
-                platform=self.platform_id,
-                error=f"抖音单次发布仅支持视频类型 (video)，不支持 {content_type}。如果是图文内容，请手动在后台发布。"
-            )
-            
-        if not video_path:
-            # 尝试从 media_urls 中找
-            if media_urls:
-                for url in media_urls:
-                    if any(ext in url.lower() for ext in ['.mp4', '.mov', '.avi', '.webm']):
-                        video_path = url
-                        break
-            
-            if not video_path:
-                return PublishResult(
-                    success=False,
-                    platform=self.platform_id,
-                    error="发布视频需要提供媒体URL (video_path)"
-                )
-
-        return await self._publish_video(video_path, desc, title, options, **kwargs)
+        explained = await asyncio.to_thread(
+            explain_publish,
+            options if isinstance(options, dict) else None,
+        )
+        return PublishResult(
+            success=False,
+            platform=self.platform_id,
+            error=explained["message"],
+            metadata={"submitted": False, "cli": explained},
+        )
 
     async def _publish_video(self, video_path: str, desc: str, title: str, options: Dict[str, Any] = None, **kwargs) -> PublishResult:
         """内部视频发布逻辑"""

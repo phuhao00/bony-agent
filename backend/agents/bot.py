@@ -3,6 +3,7 @@ from tools.memory_tools import save_memory, search_memory
 from tools.session_search_tools import search_past_sessions
 from tools.rag_tools import search_knowledge_base
 from tools.publisher_tools import publish_content_tool, get_publish_accounts_tool
+from tools.douyin_cli_tools import DOUYIN_CLI_TOOLS
 from utils.logger import setup_logger
 from core.prompts.agent_prompts import get_media_agent_system_prompt
 
@@ -31,6 +32,7 @@ def get_media_base_agent(api_key: str = ""):
     basic_tools = [
         generate_image, edit_image, generate_video, search_memory, save_memory, search_past_sessions,
         search_knowledge_base, publish_content_tool, get_publish_accounts_tool,
+        *DOUYIN_CLI_TOOLS,
     ]
     tools = basic_tools + script_tools + reach_tools
 

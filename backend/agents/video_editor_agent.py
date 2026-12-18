@@ -1,4 +1,5 @@
 from agents.base.bot import BaseAgent
+from agents.tool_wrap import as_langchain_tool
 from tools.media_tools import remix_videos, ai_remix_videos
 from utils.logger import setup_logger
 
@@ -26,7 +27,7 @@ def _build_agent() -> BaseAgent:
         with_memory=False,
         with_rag=False,
     )
-    agent.tools.extend([remix_videos, ai_remix_videos])
+    agent.tools.extend([as_langchain_tool(remix_videos), as_langchain_tool(ai_remix_videos)])
     logger.info("[video_editor_agent] built agent_id=%s tools=%d", AGENT_ID, len(agent.tools))
     return agent
 

@@ -21,14 +21,17 @@ async def test_mixed_routing():
     # 现在我们可以直接 mock _publish_video 了
     dy._publish_video = AsyncMock(return_value=MagicMock(success=True))
     
-    print("\n[抖音] 测试 mixed (含视频) -> 识别为 video")
-    await dy.publish_content(
+    print("\n[抖音] 未确认时不调用浏览器代发")
+    result = await dy.publish_content(
         content_type="mixed",
         title="测试",
         content="内容",
         media_urls=["test.mp4"]
     )
-    print(f"调用了视频发布: {dy._publish_video.called}")
+    assert dy._publish_video.called is False
+    assert result.success is False
+    assert result.metadata["cli"]["submitted"] is False
+    assert result.metadata["cli"]["confirmed"] is False
     
     # 2. 小红书验证
     xhs = XiaohongshuConnector("xiaohongshu", creds)

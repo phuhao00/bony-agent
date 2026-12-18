@@ -58,14 +58,10 @@ export default function MediaModelSelector({
     const [config, setConfig] = useState<MediaModelsConfig | null>(null);
     const [openModality, setOpenModality] = useState<Modality | null>(null);
     const [loading, setLoading] = useState(false);
-    const [activeProvider, setActiveProvider] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         fetchModels();
-
-        const handleProviderChanged = (e: any) => setActiveProvider(e.detail);
-        window.addEventListener("llm-provider-changed", handleProviderChanged);
 
         const handleClickOutside = (event: MouseEvent) => {
             if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -74,32 +70,9 @@ export default function MediaModelSelector({
         };
         document.addEventListener("mousedown", handleClickOutside);
         return () => {
-            window.removeEventListener("llm-provider-changed", handleProviderChanged);
             document.removeEventListener("mousedown", handleClickOutside);
         };
     }, []);
-
-    useEffect(() => {
-        if (!config || !activeProvider) return;
-
-        (["image", "video"] as Modality[]).forEach(modality => {
-            const mod = config[modality];
-            if (!mod) return;
-            const providerModels = (mod.models || []).filter(m => m.provider === activeProvider);
-
-            // If the currently selected model is not in this provider's list
-            if (mod.current && !providerModels.some(m => m.id === mod.current)) {
-                const firstAvailable = providerModels.find(m => m.available);
-                if (firstAvailable) {
-                    // Auto-select the first available model for this provider
-                    handleSelectModel(modality, firstAvailable.id);
-                } else if (providerModels.length === 0) {
-                    // Clear it if there are no models
-                    setConfig(prev => prev ? { ...prev, [modality]: { ...prev[modality], current: "" } } : null);
-                }
-            }
-        });
-    }, [activeProvider]);
 
     const fetchModels = async () => {
         try {
@@ -143,15 +116,14 @@ export default function MediaModelSelector({
     const getCurrentModelName = (modality: Modality): string => {
         if (!config) return "...";
         const mod = config[modality];
-        const allModels = mod.models || [];
-        const providerModels = activeProvider ? allModels.filter(m => m.provider === activeProvider) : allModels;
+        const allModels = mod?.models || [];
 
-        const currentModel = providerModels.find(m => m.id === mod.current);
+        const currentModel = allModels.find(m => m.id === mod?.current);
         if (currentModel) {
-            return currentModel.name;
+            return currentModel.available ? currentModel.name : `${currentModel.name}（未配置密钥）`;
         }
 
-        if (providerModels.length > 0) {
+        if (allModels.length > 0) {
             return "未选中";
         }
         return "暂无模型";
@@ -171,10 +143,7 @@ export default function MediaModelSelector({
             {displayedModalities.map(modality => {
                 const meta = MODALITY_META[modality];
                 const isOpen = openModality === modality;
-                const allModels = config[modality]?.models || [];
-                const models = activeProvider
-                    ? allModels.filter(m => m.provider === activeProvider)
-                    : allModels;
+                const models = config[modality]?.models || [];
 
                 return (
                     <div
@@ -217,17 +186,17 @@ export default function MediaModelSelector({
                             `
                         }
                         >
-                            <span className={`shrink-0 ${isOpen ? meta.text : "text-slate-400"} ${compact ? "" : "mt-0.5"}`}>{meta.icon}</span>
+                            <span className={`shrink-0 ${isOpen ? meta.text : "text-[color:var(--label-secondary)]"} ${compact ? "" : "mt-0.5"}`}>{meta.icon}</span>
                             {compact ? (
-                                <span className={`min-w-0 flex-1 truncate font-medium ${isOpen ? meta.text : "text-slate-700"}`}>
+                                <span className={`min-w-0 flex-1 truncate font-medium ${isOpen ? meta.text : "text-[color:var(--foreground)]"}`}>
                                     {getCurrentModelName(modality)}
                                 </span>
                             ) : (
                                 <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-                                    <span className={`text-[10px] font-medium leading-none ${isOpen ? meta.text : "text-slate-400"}`}>
+                                    <span className={`text-[10px] font-medium leading-none ${isOpen ? meta.text : "text-[color:var(--label-secondary)]"}`}>
                                         {meta.label}
                                     </span>
-                                    <span className={`font-semibold leading-snug break-words whitespace-normal ${isOpen ? meta.text : "text-slate-600"}`}>
+                                    <span className={`font-semibold leading-snug break-words whitespace-normal ${isOpen ? meta.text : "text-[color:var(--foreground)]"}`}>
                                         {getCurrentModelName(modality)}
                                     </span>
                                 </span>
@@ -258,7 +227,7 @@ export default function MediaModelSelector({
                                     {/* 模型列表 */}
                                     <div className="max-h-56 overflow-y-auto p-1.5">
                                         {models.length === 0 ? (
-                                            <div className="text-xs text-slate-400 px-3 py-4 text-center">暂无可用模型</div>
+                                            <div className="px-3 py-4 text-center text-xs text-[color:var(--label-secondary)]">暂无模型</div>
                                         ) : (
                                             models.map(model => {
                                                 const isCurrent = config[modality].current === model.id;
@@ -267,16 +236,14 @@ export default function MediaModelSelector({
                                                     <button
                                                         key={model.id}
                                                         type="button"
-                                                        disabled={!isAvailable || loading}
+                                                        disabled={loading}
                                                         onClick={() => handleSelectModel(modality, model.id)}
                                                         className={`
                                                             w-full flex items-center justify-between px-2.5 py-2 rounded-lg
-                                                            text-left transition-all text-xs group
+                                                            text-left transition-colors text-xs
                                                             ${isCurrent
                                                                 ? `${meta.bgActive} ${meta.text}`
-                                                                : isAvailable
-                                                                    ? "hover:bg-slate-50 text-slate-700"
-                                                                    : "text-slate-300 cursor-not-allowed opacity-50"
+                                                                : "text-[color:var(--foreground)] hover:bg-[var(--chrome-rail-bg)]"
                                                             }
                                                         `}
                                                     >
@@ -284,15 +251,17 @@ export default function MediaModelSelector({
                                                             <span className={`font-medium truncate ${isCurrent ? "font-semibold" : ""}`}>
                                                                 {model.name}
                                                             </span>
-                                                            <span className="text-[10px] text-slate-400 truncate">
+                                                            <span className="truncate text-[10px] text-[color:var(--label-secondary)]">
                                                                 {model.provider} · {model.model_id}
                                                             </span>
                                                         </div>
-                                                        <div className="flex items-center gap-1 ml-2 shrink-0">
+                                                        <div className="ml-2 flex shrink-0 items-center gap-1">
                                                             {!isAvailable && (
-                                                                <span className="text-[10px] text-red-400 bg-red-50 px-1.5 py-0.5 rounded">无Key</span>
+                                                                <span className="rounded bg-[var(--chrome-rail-bg)] px-1.5 py-0.5 text-[10px] text-[color:var(--foreground)] ring-1 ring-[color:var(--separator-subtle)]">
+                                                                    未配置密钥
+                                                                </span>
                                                             )}
-                                                            {isCurrent && <Check className={`w-3.5 h-3.5 ${meta.text}`} />}
+                                                            {isCurrent && <Check className={`h-3.5 w-3.5 ${meta.text}`} />}
                                                         </div>
                                                     </button>
                                                 );

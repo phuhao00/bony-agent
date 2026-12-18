@@ -42,7 +42,6 @@ interface SpeechRecognitionConstructor {
 }
 
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
-import { ChatWorkspaceContextStrip } from "@/components/ChatWorkspaceContextStrip";
 import { MarkdownSummaryPreview } from "@/components/MarkdownSummaryPreview";
 import {
     MoodPermissionDropdown,
@@ -1620,7 +1619,6 @@ export default function CompanionPage() {
               </button>
             </div>
           </div>
-          <ChatWorkspaceContextStrip className="!border-gray-100/90 !bg-white/55 !flex-nowrap !gap-2 !overflow-x-auto !py-1.5 [scrollbar-width:thin]" />
         </div>
       </div>
     </main>

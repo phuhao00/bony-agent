@@ -246,6 +246,24 @@ export default function PipelinePage() {
         const results: typeof publishResults = [];
 
         for (const plt of publishPlatforms) {
+          if (plt === "douyin") {
+            try {
+              const cliRes = await fetch("/api/backend/connectors/douyin/cli", { cache: "no-store" });
+              const cli = await cliRes.json();
+              results.push({
+                platform: plt,
+                success: false,
+                error: cli.message || "抖音官方 CLI 不能代发，未提交",
+              });
+            } catch {
+              results.push({
+                platform: plt,
+                success: false,
+                error: "无法检查抖音 CLI，未提交",
+              });
+            }
+            continue;
+          }
           // Playwright 发布最长可能需要 5 分钟
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 290_000);
@@ -444,6 +462,11 @@ export default function PipelinePage() {
                       />
                       <span className="text-sm text-gray-700">
                         {p.icon} {p.name}
+                        {p.id === "douyin" && (
+                          <span className="ml-2 text-xs font-normal text-gray-500">
+                            只检查官方 CLI，不会直接上传
+                          </span>
+                        )}
                       </span>
                     </label>
                   ))}

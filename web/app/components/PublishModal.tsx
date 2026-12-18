@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import DouyinCliStatus from "./DouyinCliStatus";
 
 interface Platform {
   id: string;
@@ -129,7 +130,7 @@ export default function PublishModal(props: PublishModalProps) {
 
       setPlatforms(platformList);
       setSelectedPlatforms(
-        platformList.filter((p) => p.connected).map((p) => p.id),
+        platformList.filter((p) => p.connected && p.id !== "douyin").map((p) => p.id),
       );
     } catch (error) {
       console.error("Failed to fetch platforms:", error);
@@ -204,7 +205,7 @@ export default function PublishModal(props: PublishModalProps) {
   };
 
   const selectAllConnected = () => {
-    const connected = platforms.filter((p) => p.connected).map((p) => p.id);
+    const connected = platforms.filter((p) => p.connected && p.id !== "douyin").map((p) => p.id);
     setSelectedPlatforms(connected);
   };
 
@@ -232,6 +233,16 @@ export default function PublishModal(props: PublishModalProps) {
           : "text";
 
     for (const platformId of selectedPlatforms) {
+      if (platformId === "douyin") {
+        setPublishResults((prev) => ({
+          ...prev,
+          douyin: {
+            success: false,
+            message: "抖音不在一键分发里。请在抖音卡片里查看 CLI 状态；未确认不会提交。",
+          },
+        }));
+        continue;
+      }
       try {
         const response = await fetch("/api/tools/publish", {
           method: "POST",
@@ -247,13 +258,18 @@ export default function PublishModal(props: PublishModalProps) {
         });
 
         const result = await response.json();
+        const cliMessage = result?.data?.metadata?.cli?.message;
 
         setPublishResults((prev) => ({
           ...prev,
           [platformId]: {
-            success: result.success || response.ok,
-            message: result.message || (response.ok ? "发布成功" : "发布失败"),
-            url: result.url,
+            success: result.success === true,
+            message:
+              cliMessage ||
+              result.error ||
+              result.message ||
+              (result.success === true ? "发布成功" : "发布失败"),
+            url: result.url || result.data?.url,
           },
         }));
       } catch (error) {
@@ -665,7 +681,21 @@ function ModalContent({
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-1 gap-4">
-                      {platforms.map((platform) => (
+                      {platforms.map((platform) =>
+                        platform.id === "douyin" ? (
+                          <div key="douyin" className="rounded-2xl border-2 border-slate-200 bg-white p-5">
+                            <div className="mb-3 flex items-center gap-4">
+                              {platform.icon}
+                              <div>
+                                <div className="text-lg font-bold text-slate-900">抖音</div>
+                                <div className="text-sm text-slate-500">
+                                  单独一块，不加入下方的一键分发。状态来自本机 douyin-open-cli。
+                                </div>
+                              </div>
+                            </div>
+                            <DouyinCliStatus />
+                          </div>
+                        ) : (
                         <div
                           key={platform.id}
                           onClick={() =>
@@ -723,7 +753,8 @@ function ModalContent({
                             </button>
                           )}
                         </div>
-                      ))}
+                        )
+                      )}
                     </div>
                   )}
                 </div>

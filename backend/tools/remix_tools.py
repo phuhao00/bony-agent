@@ -294,3 +294,9 @@ def ai_remix_videos(
             result["final_video"] = video_path
 
     return result
+
+
+from agents.tool_wrap import as_langchain_tool
+
+remix_videos_tool = as_langchain_tool(remix_videos)
+ai_remix_videos_tool = as_langchain_tool(ai_remix_videos)

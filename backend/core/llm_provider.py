@@ -24,8 +24,9 @@ AI_RUNTIME=legacy 时回退为 OpenAI 兼容 ChatOpenAI 直连。
 
 import os
 import re
+import threading
 from pathlib import Path
-from typing import Optional, List, Dict, Iterable
+from typing import Any, Optional, List, Dict, Iterable
 import time
 import requests
 from dataclasses import dataclass
@@ -361,6 +362,8 @@ def is_vision_capable_model(model: str) -> bool:
 
 def default_vision_model_for_provider(provider_id: Optional[str] = None) -> str:
     pid = _normalize_provider_id(provider_id or get_provider_id())
+    if pid == "deepseek" and not deepseek_on_official_api():
+        return deepseek_default_model()
     return VISION_MODELS.get(pid) or "qwen-vl-max"
 
 
@@ -445,10 +448,16 @@ def get_provider_id() -> str:
 
 
 def get_current_model() -> str:
-    """获取当前使用的模型（支持 LLM_MODEL 覆盖）"""
+    """获取当前使用的模型（支持 LLM_MODEL 覆盖）。
+
+    DeepSeek 在自建网关上的默认 id 与官方 api.deepseek.com 不同；
+    未显式设置 LLM_MODEL 时用当前 base URL 下真正能调用的 id。
+    """
     custom_model = os.getenv("LLM_MODEL", "").strip()
     if custom_model:
         return custom_model
+    if get_provider_id() == "deepseek":
+        return deepseek_default_model()
     config = get_provider_config()
     return config.default_model
 
@@ -693,6 +702,8 @@ def get_provider_config() -> ProviderConfig:
         config = replace(config, base_url=get_alibaba_base_url())
     elif provider_id == "freellm":
         config = replace(config, base_url=get_freellm_base_url())
+    elif provider_id == "deepseek":
+        config = replace(config, base_url=get_deepseek_base_url())
     return config
 
 
@@ -844,10 +855,11 @@ def classify_api_key(provider_id: str, key: Optional[str]) -> Optional[str]:
 def _key_problem_message(provider_id: str, problem: str) -> str:
     label = provider_label(provider_id)
     hint = credential_hint(provider_id)
+    model_id = (get_current_model() or "").strip() or "当前模型"
     if problem == "missing":
         return (
-            f"未配置 {label} 的 API 密钥。请设置 {hint}，"
-            "写入 backend/.env 或在设置页保存后再对话。"
+            f"未配置 {label} 的 API 密钥。当前模型是 {model_id}。"
+            f"请设置 {hint}，写入 backend/.env 或在设置页保存后再对话。"
         )
     reason = {
         "whitespace": "含空格或换行",
@@ -869,6 +881,8 @@ def ensure_chat_credentials(provider_id: Optional[str] = None) -> str:
     problem = classify_api_key(pid, key)
     if problem:
         raise LLMAccessError(400, _key_problem_message(pid, problem))
+    if pid == "freellm" and freellm_model_is_cooling(get_current_model()):
+        raise LLMAccessError(429, freellm_cooling_message())
     return key or ""
 
 
@@ -890,6 +904,265 @@ def clean_provider_api_keys(api_keys: Dict[str, str]) -> Dict[str, str]:
             raise LLMAccessError(400, _key_problem_message(pid, problem))
         cleaned[env_var] = secret
     return cleaned
+
+
+def freellm_cooldown_db_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "storage" / "temp" / "freellmapi" / "data" / "freeapi.db"
+
+
+def freellm_model_is_cooling(model: str, *, now_ms: Optional[int] = None) -> bool:
+    """True when FreeLLMAPI has an unexpired cooldown row for this model id."""
+    path = freellm_cooldown_db_path()
+    if not model or not path.is_file():
+        return False
+    import sqlite3
+
+    moment = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+    try:
+        rows = conn.execute(
+            "SELECT model_id FROM rate_limit_cooldowns WHERE expires_at_ms > ?",
+            (moment,),
+        ).fetchall()
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+    needle = model.strip().lower()
+    for (cooled_id,) in rows:
+        cooled = str(cooled_id or "").strip().lower()
+        if cooled == needle or cooled.endswith("/" + needle):
+            return True
+    return False
+
+
+def freellm_cooling_message(model: Optional[str] = None) -> str:
+    model_id = (model or get_current_model() or "").strip() or "当前模型"
+    return f"{provider_label('freellm')} 的模型 {model_id} 正在冷却，已停止调用。"
+
+
+def rate_limit_message(provider_id: Optional[str] = None, model: Optional[str] = None) -> str:
+    pid = _normalize_provider_id(provider_id or get_provider_id())
+    model_id = (model or get_current_model() or "").strip() or "当前模型"
+    if pid == "freellm":
+        return (
+            f"{provider_label(pid)} 的模型 {model_id} 正在冷却（上游返回 429），已停止调用。"
+        )
+    return (
+        f"{provider_label(pid)} 调用失败：HTTP 429，模型 {model_id} 正在限流。请稍后再试。"
+    )
+
+
+# Router aliases, not concrete chat models. Auto-switch must not land on these.
+_FREELLM_ROUTER_ALIASES = frozenset(
+    {
+        "auto",
+        "fusion",
+        "kilo-auto",
+        "free-router",
+    }
+)
+# Prefer open/free chat ids first; paid-style aliases only if nothing else is ready.
+_FREELLM_DEFERRED_PREFIXES = ("claude-",)
+_FREELLM_FAMILY_TOKENS = (
+    "qwen",
+    "llama",
+    "gemma",
+    "nemotron",
+    "mistral",
+    "deepseek",
+    "gpt-oss",
+)
+
+
+def _freellm_family_key(model_id: str) -> str:
+    text = (model_id or "").strip().lower()
+    for family in _FREELLM_FAMILY_TOKENS:
+        if text.startswith(family):
+            return family
+    if not text:
+        return ""
+    return text.split("-", 1)[0]
+
+
+def freellm_first_ready_model(
+    *,
+    exclude: Optional[str] = None,
+    now_ms: Optional[int] = None,
+) -> Optional[str]:
+    """First FreeLLM catalog model that is not in an active cooldown row.
+
+    Prefer another model in the same family as ``exclude`` (e.g. qwen → qwen),
+    then other concrete open models, then deferred aliases such as claude-*.
+    """
+    exclude_norm = (exclude or "").strip().lower()
+    preferred_family = _freellm_family_key(exclude_norm) if exclude_norm else ""
+    same_family: List[str] = []
+    other: List[str] = []
+    deferred: List[str] = []
+    for model in PROVIDERS["freellm"].available_models:
+        text = str(model or "").strip()
+        if not text or text.lower() == exclude_norm:
+            continue
+        lowered = text.lower()
+        if lowered in _FREELLM_ROUTER_ALIASES:
+            continue
+        if freellm_model_is_cooling(text, now_ms=now_ms):
+            continue
+        if any(lowered.startswith(prefix) for prefix in _FREELLM_DEFERRED_PREFIXES):
+            deferred.append(text)
+            continue
+        if preferred_family and _freellm_family_key(lowered) == preferred_family:
+            same_family.append(text)
+        else:
+            other.append(text)
+    for pool in (same_family, other, deferred):
+        if pool:
+            return pool[0]
+    return None
+
+
+_FALLBACK_PROVIDER_ORDER = (
+    "deepseek",
+    "alibaba",
+    "zhipu",
+    "bytedance",
+    "kuaishou",
+    "openrouter",
+    "minimax",
+    "freellm",
+)
+_SWITCH_LOCK = threading.Lock()
+_SWITCH_DONE = False
+
+
+def reset_provider_switch_state() -> None:
+    """Test hook. A process only auto-switches provider once."""
+    global _SWITCH_DONE
+    with _SWITCH_LOCK:
+        _SWITCH_DONE = False
+
+
+def _shutdown_dsh_after_switch() -> None:
+    try:
+        from core.dsh_runtime import shutdown_dsh_runtime
+
+        shutdown_dsh_runtime()
+    except Exception as exc:
+        logger.warning("Harness reset after provider/model switch failed: %s", exc)
+
+
+def usable_fallback_provider(exclude: Optional[str] = None) -> Optional[str]:
+    """One other provider that already has a non-empty usable key. Never an empty slot."""
+    current = _normalize_provider_id(exclude or get_provider_id())
+    ordered = list(_FALLBACK_PROVIDER_ORDER)
+    for pid in PROVIDERS:
+        if pid not in ordered:
+            ordered.append(pid)
+    for pid in ordered:
+        if pid == current or pid not in PROVIDERS:
+            continue
+        key = get_api_key(pid)
+        if not key or classify_api_key(pid, key) is not None:
+            continue
+        if pid == "freellm" and freellm_first_ready_model() is None:
+            continue
+        return pid
+    return None
+
+
+# 429/502 can move once. 401/403/503 and a missing key stay on the current provider.
+_NO_PROVIDER_SWITCH = frozenset({400, 401, 403, 503})
+
+
+def try_one_freellm_model_switch(reason: "LLMAccessError") -> Optional[str]:
+    """Stay on freellm but move LLM_MODEL to another catalog id that is not cooling."""
+    if get_provider_id() != "freellm":
+        return None
+    if reason.status_code not in (429, 502):
+        return None
+    current = get_current_model()
+    target = freellm_first_ready_model(exclude=current)
+    if not target:
+        return None
+    os.environ["LLM_MODEL"] = target
+    logger.info(
+        "FreeLLM model switched %s → %s after HTTP %s",
+        current,
+        target,
+        reason.status_code,
+    )
+    _shutdown_dsh_after_switch()
+    return target
+
+
+def try_one_provider_switch(reason: "LLMAccessError") -> Optional[str]:
+    """Switch LLM_PROVIDER once to a provider that already has a key. Does not rotate models.
+
+    503 model_not_found, 401, and a missing or rejected key stay put so the user
+    sees that provider and the upstream reason. The target must already have a
+    non-empty usable key; an empty Zhipu or OpenRouter slot is never selected.
+    """
+    if reason.status_code in _NO_PROVIDER_SWITCH:
+        return None
+    global _SWITCH_DONE
+    target: Optional[str] = None
+    freellm_model: Optional[str] = None
+    with _SWITCH_LOCK:
+        if _SWITCH_DONE:
+            return None
+        target = usable_fallback_provider(get_provider_id())
+        if not target:
+            return None
+        os.environ["LLM_PROVIDER"] = target
+        if target == "freellm":
+            freellm_model = freellm_first_ready_model() or PROVIDERS["freellm"].default_model
+            os.environ["LLM_MODEL"] = freellm_model
+        else:
+            os.environ.pop("LLM_MODEL", None)
+        _SWITCH_DONE = True
+    logger.info("Chat provider switched to %s after HTTP %s", target, reason.status_code)
+    _shutdown_dsh_after_switch()
+    return target
+
+
+def format_switch_notice(reason: "LLMAccessError", new_provider_id: str) -> str:
+    model = get_current_model()
+    return f"{reason.safe_message} 已改用 {provider_label(new_provider_id)} 的模型 {model}。"
+
+
+def format_model_switch_notice(reason: "LLMAccessError", new_model: str) -> str:
+    return f"{reason.safe_message} 已改用同供应商模型 {new_model}。"
+
+
+def recover_from_access_error(reason: "LLMAccessError") -> Optional[str]:
+    """Prefer another FreeLLM model; otherwise one other provider that already has a key."""
+    model = try_one_freellm_model_switch(reason)
+    if model:
+        return format_model_switch_notice(reason, model)
+    target = try_one_provider_switch(reason)
+    if target:
+        return format_switch_notice(reason, target)
+    return None
+
+
+def prepare_chat_provider() -> Optional[str]:
+    """Check the current provider before a turn.
+
+    FreeLLM cooldown first tries another catalog model on the same provider. Missing
+    key or exhausted FreeLLM options raise unless another provider already has a key.
+    """
+    try:
+        ensure_chat_credentials()
+    except LLMAccessError as exc:
+        notice = recover_from_access_error(exc)
+        if not notice:
+            raise
+        return notice
+    return None
 
 
 def _iter_exceptions(exc: BaseException) -> Iterable[BaseException]:
@@ -922,14 +1195,19 @@ def explain_provider_failure(
     exc: BaseException,
     provider_id: Optional[str] = None,
 ) -> Optional[LLMAccessError]:
-    """把上游 401/403 收成不含密钥的可操作说明。其他异常返回 None。"""
+    """把上游 401/403/429/503 收成不含密钥的说明。其他异常返回 None。
+
+    503 model_not_found 保持 503，不记成 429。
+    """
     pid = _normalize_provider_id(provider_id or get_provider_id())
     status: Optional[int] = None
     blob_parts: List[str] = []
     for current in _iter_exceptions(exc):
+        if isinstance(current, LLMAccessError):
+            return current
         code = _status_of(current)
         name = type(current).__name__.lower()
-        if code in (401, 403) and status is None:
+        if code in (401, 403, 429, 503) and status is None:
             status = code
         if status is None and "authentication" in name:
             status = 401
@@ -938,8 +1216,24 @@ def explain_provider_failure(
         blob_parts.append(name)
         blob_parts.append(str(current).lower())
     blob = " ".join(blob_parts)
-    if status is None:
-        if any(
+    if status is None or (status == 429 and "model_not_found" in blob):
+        if re.search(r"(?<!\d)503(?!\d)", blob) or "model_not_found" in blob or "model not found" in blob:
+            status = 503
+        elif status is None and (
+            re.search(r"(?<!\d)429(?!\d)", blob)
+            or any(
+                token in blob
+                for token in (
+                    "rate limit",
+                    "rate_limit",
+                    "too many requests",
+                    "限流",
+                    "正在冷却",
+                )
+            )
+        ):
+            status = 429
+        elif status is None and any(
             token in blob
             for token in (
                 "身份验证失败",
@@ -951,22 +1245,75 @@ def explain_provider_failure(
             )
         ):
             status = 401
-        elif any(token in blob for token in ("permissiondenied", "forbidden", "access denied")):
+        elif status is None and any(token in blob for token in ("permissiondenied", "forbidden", "access denied")):
             status = 403
+    if status == 503:
+        model_id = (get_current_model() or "").strip() or "当前模型"
+        return LLMAccessError(
+            503,
+            (
+                f"{provider_label(pid)} 调用失败：HTTP 503，模型 {model_id} 不可用（model_not_found）。"
+                "请改用该供应商已经开通的模型，不要把它当成限流。"
+            ),
+        )
+    if status == 429:
+        return LLMAccessError(429, rate_limit_message(pid))
     if status not in (401, 403):
         return None
     if status == 401:
         reason = "身份验证失败，密钥被供应商拒绝"
     else:
         reason = "供应商拒绝访问（权限不足或模型未开通）"
+    model_id = (get_current_model() or "").strip() or "当前模型"
     return LLMAccessError(
         status,
         (
-            f"{provider_label(pid)} 调用失败：HTTP {status} {reason}。"
+            f"{provider_label(pid)} 调用失败：HTTP {status}，模型 {model_id}，{reason}。"
             f"请核对 {credential_hint(pid)} 是否属于该供应商且仍然有效，"
             "在 backend/.env 或设置页更新后保存，再重新发起对话。"
         ),
     )
+
+
+def as_llm_access_error(exc: BaseException) -> Optional[LLMAccessError]:
+    for current in _iter_exceptions(exc):
+        if isinstance(current, LLMAccessError):
+            return current
+    return explain_provider_failure(exc)
+
+
+def access_failure_from_result(result: Any) -> Optional[LLMAccessError]:
+    """Surface a 429 / auth failure hidden in an empty Harness turn."""
+    if isinstance(result, str):
+        text = result.strip()
+        finish = ""
+        events = None
+    else:
+        text = str(getattr(result, "final_response", "") or "").strip()
+        finish = str(getattr(result, "finish_reason", "") or "").strip().lower()
+        events = getattr(result, "events", None)
+    parts = [text, finish]
+    if events:
+        try:
+            import json
+
+            parts.append(json.dumps(events, ensure_ascii=False, default=str)[:12000])
+        except Exception:
+            parts.append(str(events)[:12000])
+    err = explain_provider_failure(RuntimeError("\n".join(parts)))
+    failed_finish = finish in {"error", "failed", "failure"}
+    if err is not None and (not text or failed_finish):
+        return err
+    if err is None and failed_finish and not text:
+        pid = get_provider_id()
+        return LLMAccessError(
+            502,
+            (
+                f"{provider_label(pid)} 没有返回内容（结束原因：{finish}）。"
+                f"请检查 {credential_hint(pid)}，或确认模型没有在冷却。"
+            ),
+        )
+    return None
 
 
 def scrub_secrets(text: str) -> str:
@@ -1000,6 +1347,85 @@ def get_api_key(provider_id: Optional[str] = None) -> Optional[str]:
         return clean_secret(os.getenv("BYTEDANCE_API_KEY"))
     config = PROVIDERS.get(pid, PROVIDERS["alibaba"])
     return clean_secret(os.getenv(config.api_key_env))
+
+
+def get_deepseek_base_url() -> str:
+    """DeepSeek OpenAI 兼容根路径（含 /v1）。DEEPSEEK_BASE_URL 可指向自建网关。"""
+    raw = (os.getenv("DEEPSEEK_BASE_URL") or PROVIDERS["deepseek"].base_url).strip()
+    if not raw.endswith("/"):
+        raw += "/"
+    return raw
+
+
+_DEEPSEEK_OFFICIAL_HOST = "api.deepseek.com"
+# 自建网关当前分组实际提供的文本模型。DeepSeek-V4.1-Flash-1017 不在该分组（会 503），不列入。
+_DEEPSEEK_GATEWAY_TEXT_MODELS = ("DeepSeek-Flash-1214",)
+
+
+def deepseek_on_official_api(base_url: Optional[str] = None) -> bool:
+    """官方 api.deepseek.com 用目录里的官方 id；其它 DEEPSEEK_BASE_URL 视为自建网关。"""
+    raw = (base_url if base_url is not None else get_deepseek_base_url()).lower()
+    return _DEEPSEEK_OFFICIAL_HOST in raw
+
+
+def deepseek_chat_catalog() -> List[Dict[str, Any]]:
+    """当前 base URL 下的 DeepSeek 文本模型目录。
+
+    官方 id 始终保留。指向自建网关时，网关没有的官方 id 标为不可用，
+    可选列表只用该分组实际提供的文本模型。
+    """
+    official_ids = list(PROVIDERS["deepseek"].available_models)
+    if deepseek_on_official_api():
+        return [{"id": mid, "available": True, "note": ""} for mid in official_ids]
+    rows: List[Dict[str, Any]] = [
+        {"id": mid, "available": True, "note": ""} for mid in _DEEPSEEK_GATEWAY_TEXT_MODELS
+    ]
+    gateway_ids = set(_DEEPSEEK_GATEWAY_TEXT_MODELS)
+    for mid in official_ids:
+        if mid in gateway_ids:
+            continue
+        rows.append({"id": mid, "available": False, "note": "当前 base URL 不可用"})
+    return rows
+
+
+def deepseek_selectable_models() -> List[str]:
+    return [str(row["id"]) for row in deepseek_chat_catalog() if row.get("available")]
+
+
+def deepseek_default_model() -> str:
+    if not deepseek_on_official_api():
+        selectable = deepseek_selectable_models()
+        if selectable:
+            return selectable[0]
+    return PROVIDERS["deepseek"].default_model
+
+
+def guard_chat_provider_update(
+    provider: Optional[str],
+    model: Optional[str],
+) -> Optional[str]:
+    """目前只开放 DeepSeek。拒绝把活跃对话供应商改成其他家。
+
+    自建网关上，不在可选列表里的官方 id 也不能写成 LLM_MODEL。
+    不删除其他供应商实现；只拦住这一次配置写入。
+    """
+    canonical: Optional[str] = None
+    if provider is not None and str(provider).strip():
+        canonical = _normalize_provider_id(provider)
+        if canonical not in PROVIDERS:
+            raise LLMAccessError(400, f"Unknown provider: {provider}")
+        if canonical != "deepseek":
+            raise LLMAccessError(
+                400,
+                "目前只开放 DeepSeek，不能切换到其他对话供应商。",
+            )
+    effective = canonical or get_provider_id()
+    if model is not None and str(model).strip() and effective == "deepseek":
+        allowed = deepseek_selectable_models()
+        if model not in allowed:
+            shown = "、".join(allowed) if allowed else "DeepSeek-Flash-1214"
+            raise LLMAccessError(400, f"目前只开放 {shown}。")
+    return canonical
 
 
 def get_freellm_base_url() -> str:
@@ -1054,6 +1480,8 @@ def get_llm_kwargs(
         base_url = get_alibaba_base_url()
     elif pid == "freellm":
         base_url = get_freellm_base_url()
+    elif pid == "deepseek":
+        base_url = get_deepseek_base_url()
     else:
         base_url = config.base_url
 

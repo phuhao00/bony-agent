@@ -18,6 +18,12 @@ export type RecipeResultCard = {
   error?: string;
 };
 
+export type LiveToolChip = {
+  id: string;
+  name: string;
+  phase: "call" | "result";
+};
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -28,6 +34,7 @@ export type ChatMessage = {
   recipeCards?: RecipeResultCard[];
   completedAgents?: string[];
   participation?: ParticipationItem[];
+  liveTools?: LiveToolChip[];
 };
 
 export type ChatSessionSnapshot = {

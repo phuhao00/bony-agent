@@ -14,6 +14,7 @@ from tools.media_tools import generate_image, generate_video, edit_image
 from tools.memory_tools import search_memory
 from tools.rag_tools import search_knowledge_base
 from tools.publisher_tools import publish_content_tool, get_publish_accounts_tool
+from tools.douyin_cli_tools import DOUYIN_CLI_TOOLS
 from tools.reach_tools import reach_tools
 from utils.logger import setup_logger
 
@@ -105,9 +106,24 @@ def get_planner_node():
 
 # --- 4. 定义 Executor (执行器) ---
 # 我们复用一个简单的 ReAct Agent 作为单步执行器
+def planning_step_tools() -> list:
+    """规划执行器的工具。含发布工具的步骤也能只读检查抖音 CLI。"""
+    return [
+        generate_image,
+        edit_image,
+        generate_video,
+        search_memory,
+        search_knowledge_base,
+        publish_content_tool,
+        get_publish_accounts_tool,
+        *DOUYIN_CLI_TOOLS,
+        *reach_tools,
+    ]
+
+
 def get_step_executor_node(api_key: str):
     # Notice: We instantiate tools once, but agent might be dynamic
-    tools = [generate_image, edit_image, generate_video, search_memory, search_knowledge_base, publish_content_tool, get_publish_accounts_tool] + reach_tools
+    tools = planning_step_tools()
     
     async def execute_step(state: PlanExecuteState):
         plan = state["plan"]
@@ -135,6 +151,9 @@ def get_step_executor_node(api_key: str):
                 system_prompt=(
                     "你是规划流程中的单步执行器。只完成当前这一个步骤，"
                     "使用允许的工具，然后返回该步骤的结果。"
+                    "抖音只使用 douyin_cli_status 和 douyin_cli_video_list。"
+                    "1.0.12 不能上传或发布。未登录时把 auth login --begin 和 auth login --complete 告诉用户，"
+                    "不要自己执行交互式登录，不要声称已经向抖音提交。"
                 ),
                 input_state={"messages": [HumanMessage(content=task_input)]},
                 model=None,

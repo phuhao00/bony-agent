@@ -522,6 +522,10 @@ def generate_video(prompt: str) -> str:
     视频生成需要较长时间，请耐心等待。
     返回生成的视频 URL 和本地保存路径。
     """
+    from tools.media_auth import deepseek_media_unavailable
+
+    return deepseek_media_unavailable("video")
+
     from core.media_models import get_current_media_model
 
     # 从媒体模型注册表获取用户选中的视频模型
@@ -542,7 +546,9 @@ def generate_video(prompt: str) -> str:
     logger.info(f"[VideoGen] model={selected['id']}, api_type={api_type}, prompt={prompt[:80]}")
 
     if not selected.get("available", False):
-        return f"❌ 选中的视频模型 [{model_name}] 不可用 (API Key 未配置)。请在设置中切换到可用的模型。"
+        from tools.media_auth import missing_key_message
+
+        return missing_key_message("video", model_name)
 
     try:
         if api_type == "doubao_native":
@@ -676,21 +682,61 @@ def generate_video(prompt: str) -> str:
             raise ValueError(f"No video data found in response: {content[:200]}...")
 
         else:
-            # 智谱 AI: CogVideoX
-            api_key = _get_provider_api_key("zhipu")
-            client = create_zhipu_client(api_key)
-            response = client.videos.generations(
-                model=model_id or "cogvideox",
-                prompt=prompt
+            # 智谱 AI: CogVideoX。401 只打一次，第二次直接返回同一句。
+            from tools.media_auth import (
+                auth_rejection_message,
+                cached_rejection,
+                is_auth_rejection,
+                remember_rejection,
             )
+
+            secret = _get_provider_api_key("zhipu") or ""
+            mid = model_id or "cogvideox"
+            cached = cached_rejection("zhipu", mid, secret)
+            if cached:
+                logger.info("[VideoGen] skip repeat auth call model=%s", model_name)
+                return cached
+            if not secret:
+                from tools.media_auth import missing_key_message
+
+                return missing_key_message("video", model_name)
+            client = create_zhipu_client(secret)
+            try:
+                response = client.videos.generations(
+                    model=mid,
+                    prompt=prompt,
+                )
+            except Exception as exc:
+                if is_auth_rejection(exc):
+                    msg = remember_rejection(
+                        "zhipu",
+                        mid,
+                        secret,
+                        auth_rejection_message("video", model_name),
+                    )
+                    logger.warning("[VideoGen] auth rejected model=%s status=401", model_name)
+                    return msg
+                raise
             task_id = response.id
             logger.info(f"Video task submitted (zhipu, model={model_name}). Task ID: {task_id}")
             return _wait_for_video_task(client, task_id, prompt, model_name)
 
     except Exception as e:
-        error_msg = f"Failed to generate video ({provider_name}): {str(e)}"
-        logger.error(error_msg, exc_info=True)
-        return f"❌ 视频生成失败 ({model_name}): {str(e)}"
+        from core.llm_provider import scrub_secrets
+        from tools.media_auth import auth_rejection_message, is_auth_rejection, remember_rejection
+
+        if is_auth_rejection(e):
+            secret = _get_provider_api_key(provider_name) or ""
+            msg = remember_rejection(
+                provider_name,
+                model_id,
+                secret,
+                auth_rejection_message("video", model_name),
+            )
+            logger.warning("[VideoGen] auth rejected model=%s status=401", model_name)
+            return msg
+        logger.error("[VideoGen] failed model=%s err=%s", model_name, scrub_secrets(type(e).__name__))
+        return f"视频生成失败：{model_name}。没有生成视频。"
 
 
 # ============== 图生视频 ==============
@@ -803,6 +849,9 @@ def generate_video_from_image(image_url: str, prompt: str = "") -> str:
     Returns:
         生成的视频URL和本地保存路径
     """
+    from tools.media_auth import deepseek_media_unavailable
+
+    return deepseek_media_unavailable("video")
     return generate_video_from_image_internal(image_url, prompt)
 
 
@@ -810,6 +859,10 @@ def generate_video_from_image(image_url: str, prompt: str = "") -> str:
 
 def generate_video_internal(prompt: str) -> Dict:
     """内部视频生成函数，使用完整的统一媒体模型获取策略返回结构化结果"""
+    from tools.media_auth import deepseek_media_unavailable
+
+    return {"success": False, "error": deepseek_media_unavailable("video")}
+
     from core.media_models import get_current_media_model
     selected = get_current_media_model("video")
     api_type = selected.get("api_type", "none")

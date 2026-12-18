@@ -1,17 +1,20 @@
-# Mount bony-agent LangChain tools as MCP tools for the DSH sdk profile.
+# Mount bony-agent LangChain tools for the sdk profile.
+# The shipped sdk bundle has no bony-mcp-client entry. A bare id overlay is
+# skipped ("entry not found") and the model never sees these tools.
+# Insert once. 0.3.0-rc.2 mcp-client has no toolLoading field.
 # Port is rewritten at runtime by core/dsh_runtime.py when BONY_TOOLS_MCP_PORT differs.
-- id: bony-mcp-client
-  name: '@deepseek-ai/dsh-mcp-client'
-  config:
-    serverName: bony
-    transport: streamable-http
-    url: http://127.0.0.1:36850/mcp
-    toolCallTimeoutMs: 600000
-    startupTimeoutMs: 30000
-    failOnStartupError: false
-    toolLoading: eager
-    reconnect:
-      enabled: true
-      initialDelayMs: 500
-      maxDelayMs: 30000
-      maxAttempts: 10
+- insert:
+    - id: bony-mcp-client
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: bony
+        transport: streamable-http
+        url: http://127.0.0.1:36850/mcp
+        toolCallTimeoutMs: 600000
+        startupTimeoutMs: 30000
+        failOnStartupError: false
+        reconnect:
+          enabled: true
+          initialDelayMs: 500
+          maxDelayMs: 30000
+          maxAttempts: 10

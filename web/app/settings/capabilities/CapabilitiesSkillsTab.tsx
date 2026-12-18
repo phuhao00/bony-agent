@@ -35,7 +35,6 @@ const CATEGORIES = [
   "Media",
   "Publishing",
   "Review",
-  "Dev",
 ];
 
 const BLANK_FORM = {

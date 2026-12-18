@@ -40,14 +40,21 @@ def _exception_detail(exc: BaseException) -> str:
 
 
 def _llm_http_exception(exc: BaseException) -> Optional[HTTPException]:
-    from core.llm_provider import LLMAccessError, explain_provider_failure
+    from core.llm_provider import as_llm_access_error
 
-    if isinstance(exc, LLMAccessError):
-        return HTTPException(status_code=exc.status_code, detail=exc.safe_message)
-    mapped = explain_provider_failure(exc)
+    mapped = as_llm_access_error(exc)
     if mapped is not None:
         return HTTPException(status_code=mapped.status_code, detail=mapped.safe_message)
     return None
+
+
+def _attach_provider_notice(event: Dict[str, Any], notice: Optional[str]) -> tuple[Dict[str, Any], Optional[str]]:
+    if not notice or event.get("type") != "final":
+        return event, notice
+    response = str(event.get("response") or "")
+    updated = dict(event)
+    updated["response"] = f"{notice}\n\n{response}".strip()
+    return updated, None
 
 
 def _public_error_detail(exc: BaseException) -> str:
@@ -111,13 +118,15 @@ def legacy_multi_to_chat(input_text: str, agent_id: Optional[str] = None, prefer
 
 
 async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
-    from core.llm_provider import ensure_chat_credentials
+    from core.llm_provider import prepare_chat_provider
 
     req = to_chat_request(body)
     trace_id = body.thread_id or create_chat_trace(req)
     try:
-        ensure_chat_credentials()
+        notice = prepare_chat_provider()
         result = await invoke_agent_chat(req, api_key=get_api_key() or "", trace_id=trace_id)
+        if notice:
+            result["response"] = f"{notice}\n\n{str(result.get('response') or '')}".strip()
         finalize_trace(
             trace_id,
             status="completed",
@@ -144,10 +153,10 @@ async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
 
 
 async def api_agent_chat_stream(body: AgentChatRequestBody) -> StreamingResponse:
-    from core.llm_provider import ensure_chat_credentials
+    from core.llm_provider import prepare_chat_provider
 
     try:
-        ensure_chat_credentials()
+        notice = prepare_chat_provider()
     except Exception as exc:
         http_exc = _llm_http_exception(exc)
         if http_exc is not None:
@@ -159,10 +168,12 @@ async def api_agent_chat_stream(body: AgentChatRequestBody) -> StreamingResponse
     api_key = get_api_key() or ""
 
     async def event_generator():
+        nonlocal notice
         final_response = ""
         completed_agents: List[str] = []
         try:
             async for event in stream_agent_chat(req, api_key=api_key, trace_id=trace_id):
+                event, notice = _attach_provider_notice(event, notice)
                 if event.get("type") == "final":
                     final_response = str(event.get("response") or "")
                 if event.get("completed_agents"):

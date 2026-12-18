@@ -65,6 +65,8 @@ _KEYWORD_RULES = [
         "封面图", "头图", "banner", "海报", "宣传图", "配图", "插图", "主图",
         "生成图片", "生成一张图", "生成图", "文生图", "画一张", "画个",
         "做一张图", "做张图",
+        # 「生成一只猫」不含图/画/海报。更长的文案/脚本关键词仍优先。
+        "生成一只", "画一只", "来一张",
     ], "media_agent", 0.95),
 
     # 媒体生成 (图片/视频)
@@ -113,37 +115,64 @@ class IntentRouter:
     # ------------------------------------------------------------------
     # 快速路径: 关键词匹配
     # ------------------------------------------------------------------
+    def _best_keyword(self, text: str) -> tuple[Optional[RouteResult], int]:
+        """Pick the longest hit, then the higher confidence. Short words like 视频 must not beat 视频脚本."""
+        best_len = -1
+        best_conf = -1.0
+        best: Optional[RouteResult] = None
+        for keywords, agent_id, confidence in _KEYWORD_RULES:
+            if not self._is_available(agent_id):
+                continue
+            for kw in keywords:
+                if not kw or kw not in text:
+                    continue
+                length = len(kw)
+                if length > best_len or (length == best_len and confidence > best_conf):
+                    best_len = length
+                    best_conf = confidence
+                    best = RouteResult(
+                        agent_id=agent_id,
+                        confidence=confidence,
+                        reason=f"keyword_match: '{kw}'",
+                    )
+        if best is None:
+            return None, 0
+        return best, best_len
+
     def _keyword_route(self, user_input: str) -> Optional[RouteResult]:
         text = user_input.lower()
+        keyword_result, keyword_len = self._best_keyword(text)
         smart_candidate = resolve_assistant_intent(
             user_input,
             available_agent_ids=self._available,
         )
         if smart_candidate:
+            same_agent = keyword_result is not None and smart_candidate.agent_id == keyword_result.agent_id
+            smart_len = 0
+            for signal in smart_candidate.signals:
+                if signal.startswith("keyword:"):
+                    smart_len = max(smart_len, len(signal.split(":", 1)[1]))
+            if keyword_result is None or same_agent or smart_len > keyword_len:
+                logger.info(
+                    "🧠 [router] smart intent hit: %s score=%.2f conf=%.2f reason=%s",
+                    smart_candidate.agent_id,
+                    smart_candidate.score,
+                    smart_candidate.confidence,
+                    smart_candidate.reason,
+                )
+                return RouteResult(
+                    agent_id=smart_candidate.agent_id,
+                    confidence=smart_candidate.confidence,
+                    reason=smart_candidate.reason,
+                )
+        if keyword_result is not None:
             logger.info(
-                "🧠 [router] smart intent hit: %s score=%.2f conf=%.2f reason=%s",
-                smart_candidate.agent_id,
-                smart_candidate.score,
-                smart_candidate.confidence,
-                smart_candidate.reason,
+                "🎯 [router] keyword hit: %s → %s (conf=%.2f)",
+                keyword_result.reason,
+                keyword_result.agent_id,
+                keyword_result.confidence,
             )
-            return RouteResult(
-                agent_id=smart_candidate.agent_id,
-                confidence=smart_candidate.confidence,
-                reason=smart_candidate.reason,
-            )
-        for keywords, agent_id, confidence in _KEYWORD_RULES:
-            if not self._is_available(agent_id):
-                continue
-            for kw in keywords:
-                if kw in text:
-                    result = RouteResult(
-                        agent_id=agent_id,
-                        confidence=confidence,
-                        reason=f"keyword_match: '{kw}'",
-                    )
-                    logger.info("🎯 [router] keyword hit: %r → %s (conf=%.2f)", kw, agent_id, confidence)
-                    return result
+            return keyword_result
         logger.debug("[router] no keyword match for input=%.60r", user_input[:60])
         return None
 

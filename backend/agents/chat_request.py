@@ -67,6 +67,7 @@ class ChatPreferences(BaseModel):
     chat_memory_recall: bool = True
     chat_unbound_mode: bool = False
     chat_memory_enabled: bool = True
+    companion_mode: bool = False
 
     @classmethod
     def from_camel(cls, raw: Optional[dict]) -> "ChatPreferences":
@@ -83,6 +84,7 @@ class ChatPreferences(BaseModel):
             chat_memory_enabled=bool(
                 raw.get("chatMemoryEnabled", raw.get("chat_memory_enabled", True))
             ),
+            companion_mode=bool(raw.get("companionMode", raw.get("companion_mode", False))),
         )
 
     def to_state_dict(self) -> dict[str, Any]:

@@ -1,0 +1,11 @@
+# sdk agent turns call bony MCP tools (mcp__bony__*). The shipped coding
+# tools stay callable when that bridge is missing, and a model will spend
+# minutes on bash/read/glob instead of answering. sdk-minimal has its own patch.
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: tool-fs-search
+  disabled: true

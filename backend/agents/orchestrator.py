@@ -492,7 +492,16 @@ async def stream_multi_agent(
 
     yield {"type": "start", "input": user_input}
 
-    async for chunk in graph.astream(initial_state, config=config, stream_mode="updates"):
+    from core.augmented_llm import expand_live_sse_event, iter_with_live_events
+
+    async for kind, payload in iter_with_live_events(
+        graph.astream(initial_state, config=config, stream_mode="updates")
+    ):
+        if kind == "live":
+            for event in expand_live_sse_event(payload if isinstance(payload, dict) else {}):
+                yield event
+            continue
+        chunk = payload
         if not isinstance(chunk, dict):
             logger.warning(
                 "[stream] unexpected chunk type=%s after %.3fs",

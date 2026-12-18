@@ -1,19 +1,19 @@
 {
-  "version": "0.2.2-rc.2",
+  "version": "0.3.0-rc.2",
   "target": "mac-arm64",
   "office": [
     {
       "name": "@deepseek-ai/libreoffice-kit",
-      "version": "0.2.3",
-      "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit/-/libreoffice-kit-0.2.3.tgz",
-      "integrity": "sha512-MbpucYPrZpeec/smy7u8Z066JeQU6lMVK6A1oysUv1R/OATDvtlVmrsIlfcIz6bVbfJVpgregIK86dOdat9qdA==",
+      "version": "0.2.5",
+      "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit/-/libreoffice-kit-0.2.5.tgz",
+      "integrity": "sha512-zxhLXFi6KylpbItwA4wO7KEM4KMRuCAL287miM/rT9Z8Lyf9SuggvOuDY0esgoMESfYjwVa22Ui2pYzEo4ewRg==",
       "directory": "node_modules/@deepseek-ai/libreoffice-kit"
     },
     {
       "name": "@deepseek-ai/libreoffice-kit-darwin-arm64",
-      "version": "0.2.3",
-      "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.2.3.tgz",
-      "integrity": "sha512-0dfiEQR6SqAQjh9hxyY8x77Sj3r+AGC+Xn2A/zF+bag9g40leYPL/c2UirSqYR6xUwE9a/5YgWFIHjw1eOh+3A==",
+      "version": "0.2.4",
+      "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.2.4.tgz",
+      "integrity": "sha512-j7ubpGbUrLvQailTkV4c4mwuMweStBsqW//BkIfD65ytW2rLrfRGhzHIO2wcg9Vq4kB+xv2VgQATc+mOVO0DjQ==",
       "directory": "node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64"
     },
     {
@@ -149,5 +149,5 @@
     "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
     "integrity": "sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng=="
   },
-  "identity": "aff43596d2310d85e8a7ddeac4a6b5af8af55e56dbaeec66bba1b8f641515692"
+  "identity": "cc103dba6bed273039179c36ff3075b9af80e918e5d6caab2c9b0de142a5679a"
 }

@@ -1,6 +1,6 @@
 # Vendored DeepSeek Harness Python SDK
 
-Source snapshot of `deepseek-ai/deepseek-harness` Python packages:
+Source snapshot of `deepseek-ai/deepseek-harness` Python packages, matched to PyPI `deepseek-harness-sdk` / `deepseek-harness-runtime-bin` **0.3.0rc2** (runtime `0.3.0-rc.2`, macOS arm64). `session/query` in this checkout still sends only `sessionId` and `contentBlocks`.
 
 - `deepseek_harness` — JSON-RPC client / high-level turns API
 - `deepseek_harness_runtime` — runtime resolver (needs a built `dsh` binary)

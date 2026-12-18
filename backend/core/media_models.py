@@ -357,25 +357,15 @@ def get_all_media_models() -> Dict[str, List[Dict[str, Any]]]:
     获取所有可用的媒体模型, 按 modality 分组。
     合并 OpenRouter 动态模型 + 本地 Provider 模型。
     """
-    # 1. 获取 OpenRouter 动态模型
-    or_models = _fetch_openrouter_media_models()
-
-    # 2. 合并
     result: Dict[str, List[Dict[str, Any]]] = {"image": [], "video": [], "audio": [], "image_edit": []}
 
-    # OpenRouter 模型放前面
-    for modality in ["image", "video"]:
-        for m in or_models.get(modality, []):
-            m_copy = dict(m)
-            m_copy["available"] = bool(_get_api_key("openrouter"))
-            result[modality].append(m_copy)
+    for modality in _DEEPSEEK_MEDIA_MODALITIES:
+        result[modality].append(dict(DEEPSEEK_TEXT_ONLY_MODEL))
 
-    # 本地 Provider 模型
-    for modality in ["image", "video", "audio", "image_edit"]:
-        for m in LOCAL_MODELS.get(modality, []):
-            m_copy = dict(m)
-            m_copy["available"] = bool(_get_api_key(m["provider"]))
-            result[modality].append(m_copy)
+    for m in LOCAL_MODELS.get("audio", []):
+        m_copy = dict(m)
+        m_copy["available"] = bool(_get_api_key(m["provider"]))
+        result["audio"].append(m_copy)
 
     return result
 
@@ -401,12 +391,24 @@ def _save_config(config: Dict[str, str]):
         logger.error(f"Failed to save media model config: {e}")
 
 
-# 默认模型 ID（与 LLM_PROVIDER=alibaba / Qwen·万相·万影 体系对齐）
+# 出图、出视频、修图只承认 DeepSeek 网关。当前网关没有图像或视频模型。
+DEEPSEEK_TEXT_ONLY_MODEL: Dict[str, Any] = {
+    "id": "deepseek/text-only",
+    "name": "DeepSeek-Flash-1214（仅文本）",
+    "provider": "deepseek",
+    "model_id": "DeepSeek-Flash-1214",
+    "api_type": "deepseek_text_only",
+    "available": False,
+    "description": "当前 DeepSeek 网关只有文本模型 DeepSeek-Flash-1214，没有图像或视频模型。",
+}
+_DEEPSEEK_MEDIA_MODALITIES = {"image", "video", "image_edit"}
+
+# 默认模型 ID。图片、视频、修图固定为 DeepSeek 文本网关，不再默认万相或万影。
 DEFAULT_MODELS = {
-    "image": "alibaba/wan2.7-image",
-    "video": "alibaba/wan2.7-t2v",
+    "image": "deepseek/text-only",
+    "video": "deepseek/text-only",
     "audio": "edge-tts/default",
-    "image_edit": "alibaba/wanx2.1-imageedit",
+    "image_edit": "deepseek/text-only",
 }
 
 
@@ -420,18 +422,16 @@ def get_current_media_model(modality: str) -> Dict[str, Any]:
     Returns:
         模型详情 dict, 包含 id, name, provider, model_id, api_type 等
     """
+    if modality in _DEEPSEEK_MEDIA_MODALITIES:
+        return dict(DEEPSEEK_TEXT_ONLY_MODEL)
+
     config = _load_config()
     selected_id = config.get(modality, DEFAULT_MODELS.get(modality, ""))
 
     all_models = get_all_media_models()
-    all_modality_models = all_models.get(modality, [])
-    
-    current_llm_provider = os.getenv("LLM_PROVIDER", "alibaba").lower()
-    modality_models = [m for m in all_modality_models if m.get("provider", "") == current_llm_provider]
-
-    # image_edit 允许跨 Provider 选择（例如 LLM 用通义，但超分可以用 SeaDance）
-    if modality == "image_edit":
-        modality_models = all_modality_models
+    # 图片/视频不跟对话供应商过滤。DeepSeek 这类文本供应商没有媒体模型，
+    # 仍使用媒体配置里选中的即梦、豆包、CogView、万相/万影等。
+    modality_models = all_models.get(modality, [])
 
     for m in modality_models:
         if m["id"] == selected_id:
@@ -457,12 +457,12 @@ def get_current_media_model(modality: str) -> Dict[str, Any]:
             logger.warning(f"Selected model '{selected_id}' not found for {modality}, falling back to '{m['id']}'")
             return m
 
-    # 没有任何可用模型
-    logger.error(f"No available model found for modality '{modality}' under provider '{current_llm_provider}'")
+    # 注册表里这一类确实一个模型都没有
+    logger.error(f"No available model found for modality '{modality}'")
     return {
         "id": "none",
         "name": "暂无模型",
-        "provider": current_llm_provider,
+        "provider": "",
         "model_id": "",
         "api_type": "none",
         "available": False,
@@ -480,6 +480,10 @@ def set_current_media_model(modality: str, model_id: str) -> bool:
     Returns:
         是否设置成功
     """
+    if modality in _DEEPSEEK_MEDIA_MODALITIES and model_id != DEEPSEEK_TEXT_ONLY_MODEL["id"]:
+        logger.error("Refusing non-DeepSeek %s model: %s", modality, model_id)
+        return False
+
     # 验证模型存在
     all_models = get_all_media_models()
     modality_models = all_models.get(modality, [])
@@ -507,7 +511,10 @@ def get_media_models_summary() -> Dict[str, Any]:
     result = {}
     for modality in ["image", "video", "audio", "image_edit"]:
         models = all_models.get(modality, [])
-        current_id = config.get(modality, DEFAULT_MODELS.get(modality, ""))
+        if modality in _DEEPSEEK_MEDIA_MODALITIES:
+            current_id = DEEPSEEK_TEXT_ONLY_MODEL["id"]
+        else:
+            current_id = config.get(modality, DEFAULT_MODELS.get(modality, ""))
         result[modality] = {
             "models": models,
             "current": current_id,

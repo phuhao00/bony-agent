@@ -283,6 +283,16 @@ class ConnectorManager:
         current_creds = self._load_credentials()
         platform_creds = current_creds.get(platform_id, {})
         connector.update_credentials(platform_creds)
+
+        # 抖音发布由官方 CLI 说明是否安装、登录、能否上传；不拿 Cookie 缺失当成含糊失败。
+        if platform_id == "douyin":
+            return await connector.publish_content(
+                content_type=content_type,
+                title=title,
+                content=content,
+                media_urls=media_urls,
+                options=options,
+            )
         
         # 检查连接状态
         if not connector.is_connected():

@@ -1,10 +1,10 @@
 "use client";
 
+import ChatCapabilityBar from "@/app/components/ChatCapabilityBar";
 import { ChatEmptyHero } from "@/app/components/ChatEmptyHero";
 import { ChatNewSessionButton } from "@/app/components/ChatNewSessionButton";
 import { TaskRunningIndicator } from "@/components/TaskRunningIndicator";
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
-import { ChatConversationPrefsCards } from "@/components/ChatConversationPrefsCards";
 import { MarkdownSummaryPreview } from "@/components/MarkdownSummaryPreview";
 import {
     MoodPermissionDropdown,
@@ -25,18 +25,24 @@ import {
     stripIncompleteAgentTraceDisplay,
     type ParticipationItem,
 } from "@/lib/agentModelTrace";
-import { getAssistantByAgentId } from "@/lib/assistant-catalog";
 import type { ChatMessage, RecipeResultCard, TraceEntry } from "@/lib/chat-message";
+import { CHAT_CAPABILITIES, filterChatCapabilities, getChatCapability } from "@/lib/chat-capabilities";
+import { toolActivityKey, waitingActivity } from "@/lib/tool-activity";
 import {
     buildMainChatStreamPayload,
     buildMainChatWorkspaceContext,
 } from "@/lib/main-chat-payload";
 import {
+    applyMainChatEvent,
+    emptyMainChatStream,
+    formatProviderError,
+    visibleStreamText,
+    type MainChatStreamState,
+} from "@/lib/main-chat-stream";
+import {
     ArrowUp,
-    ChevronRight,
     Mic,
     MicOff,
-    SlidersHorizontal,
     Square,
 } from "lucide-react";
 import Link from "next/link";
@@ -53,8 +59,7 @@ import MultimodalInput, {
     AttachedFile,
     type MultimodalInputHandle,
 } from "../components/MultimodalInput";
-import DefaultLLMProviderSection from "./components/DefaultLLMProviderSection";
-import MediaModelSelector from "./components/MediaModelSelector";
+import ChatModelSelect from "./components/ChatModelSelect";
 import PublishModal from "./components/PublishModal";
 
 type MultiAgentTraceEvent = {
@@ -73,6 +78,9 @@ type MultiAgentTraceEvent = {
   message?: string;
   permission_id?: string;
   tool_name?: string;
+  tool?: string;
+  phase?: string;
+  call_id?: string;
   tool_input?: Record<string, unknown>;
   title?: string;
   description?: string;
@@ -390,49 +398,6 @@ function shouldUseAttachmentToolPath(
   return true;
 }
 
-function ChatSettingsQuickLinks() {
-  const { t } = useTranslation();
-  const rowClass =
-    "card-surface flex items-center gap-3 rounded-xl border border-[color:var(--separator-subtle)] px-3 py-3 transition-colors hover:bg-[var(--nav-active-fill)]";
-  return (
-    <div className="flex flex-col gap-2">
-      <Link
-        href="/settings/capabilities?tab=mcp"
-        className={rowClass}
-      >
-        <div className="min-w-0 flex-1 text-left">
-          <p className="text-[13px] font-semibold text-[color:var(--foreground)]">
-            {t("chat.linkMcpTitle")}
-          </p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-[color:var(--label-secondary)]">
-            {t("chat.linkMcpDesc")}
-          </p>
-        </div>
-        <ChevronRight
-          className="h-4 w-4 shrink-0 text-[color:var(--label-secondary)]"
-          strokeWidth={2}
-          aria-hidden
-        />
-      </Link>
-      <Link href="/settings/context" className={rowClass}>
-        <div className="min-w-0 flex-1 text-left">
-          <p className="text-[13px] font-semibold text-[color:var(--foreground)]">
-            {t("chat.linkContextTitle")}
-          </p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-[color:var(--label-secondary)]">
-            {t("chat.linkContextDesc")}
-          </p>
-        </div>
-        <ChevronRight
-          className="h-4 w-4 shrink-0 text-[color:var(--label-secondary)]"
-          strokeWidth={2}
-          aria-hidden
-        />
-      </Link>
-    </div>
-  );
-}
-
 async function uploadReferenceBlob(file: File): Promise<string> {
   const fd = new FormData();
   fd.append("file", file);
@@ -508,6 +473,7 @@ function ChatInputToolbar({
           preferMenuAbove={moodPreferMenuAbove}
           triggerClassName="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] px-2.5 text-[color:var(--foreground)] shadow-sm transition-colors hover:bg-[var(--nav-active-fill)]"
         />
+        <ChatModelSelect />
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <button
@@ -545,7 +511,7 @@ function ChatInputToolbar({
             title={submitAriaLabel}
             onClick={onSubmit}
             disabled={isLoading || !canSubmit}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--chrome-rail-bg)] text-[color:var(--foreground)] shadow-sm ring-1 ring-[color:var(--separator-subtle)] transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35 disabled:ring-0"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--accent)] text-white shadow-sm transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
           </button>
@@ -608,6 +574,13 @@ function RecipeResultCards({ cards }: { cards?: RecipeResultCard[] }) {
   );
 }
 
+function assistantHasProgress(message: ChatMessage): boolean {
+  const content = message.content || "";
+  if (/A2UI_MEDIA:/.test(content)) return true;
+  if (content.replace(/A2UI_MEDIA:[^\n]*/g, "").trim()) return true;
+  return Boolean(message.liveTools && message.liveTools.length > 0);
+}
+
 export default function Chat() {
   const { prefs, notify, playSound, verboseLog, saveDraft } = usePrefs();
   const { t } = useTranslation();
@@ -632,18 +605,14 @@ export default function Chat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const multimodalRef = useRef<MultimodalInputHandle>(null);
-  const [modelPanelOpen, setModelPanelOpen] = useState(false);
-  const [mobileModelPanelOpen, setMobileModelPanelOpen] = useState(false);
-  const [isMdLayout, setIsMdLayout] = useState(() =>
-    typeof globalThis !== "undefined" &&
-    typeof globalThis.matchMedia === "function"
-      ? globalThis.matchMedia("(min-width: 768px)").matches
-      : true,
-  );
   const [moodPermission, setMoodPermission] = useState<MoodPermission>("default");
   const [chatPermOpen, setChatPermOpen] = useState(false);
   const chatPermRef = useRef<HTMLDivElement>(null);
   const [chatVoiceOn, setChatVoiceOn] = useState(false);
+  const [capabilityId, setCapabilityId] = useState<string | null>(null);
+  const [liveActivity, setLiveActivity] = useState<string | null>(null);
+  const [companionOn, setCompanionOn] = useState(false);
+  const [companionName, setCompanionName] = useState("");
   const chatVoiceOnRef = useRef(false);
   const chatRecRef = useRef<{ stop: () => void } | null>(null);
   const [chatVoiceTip, setChatVoiceTip] = useState<string | null>(null);
@@ -706,21 +675,14 @@ export default function Chat() {
   };
 
   const appendRecipeCard = (assistantId: string, event: MultiAgentTraceEvent) => {
-    const assistant = event.agent_id ? getAssistantByAgentId(event.agent_id) : null;
+    const recipeName = event.recipe_name || event.recipe_id || "工作流";
     const card: RecipeResultCard = {
-      assistantName:
-        event.assistant?.displayName ||
-        event.assistant?.display_name ||
-        assistant?.displayName ||
-        event.agent_id ||
-        "专业助手",
-      agentId: event.agent_id,
+      assistantName: recipeName,
       recipeId: event.recipe_id,
-      recipeName: event.recipe_name || event.recipe_id || "Recipe 工作流",
+      recipeName,
       status: event.status || (event.type === "recipe_failed" ? "failed" : "completed"),
       report: event.report,
       taskId: event.task_id,
-      labsHref: event.assistant?.labsHref || event.assistant?.labs_href || assistant?.labsHref,
       error: event.error,
     };
     updateAssistantMessage(assistantId, (message) => ({
@@ -730,24 +692,12 @@ export default function Chat() {
         ...(message.trace || []),
         {
           type: event.type,
-          title:
-            event.type === "recipe_failed"
-              ? `${card.assistantName} 工作流失败`
-              : `${card.assistantName} 工作流完成`,
+          title: event.type === "recipe_failed" ? "工作流失败" : "工作流完成",
           detail: summarizeTraceText(card.error || card.report || card.recipeName || ""),
         },
       ],
     }));
   };
-
-  useEffect(() => {
-    const mq = globalThis.matchMedia?.("(min-width: 768px)");
-    if (!mq) return;
-    const onChange = () => setIsMdLayout(mq.matches);
-    onChange();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
 
   useEffect(() => {
     const refreshModelChip = () => {
@@ -767,41 +717,6 @@ export default function Chat() {
   }, []);
 
   useEffect(() => {
-    const LS_KEY = "default_llm_provider";
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/config/provider");
-        const data = await res.json();
-        if (cancelled || data._fallback) return;
-        const saved = localStorage.getItem(LS_KEY);
-        if (!saved || saved === data.current?.id) return;
-        const ok = data.available?.some(
-          (p: { id: string; has_key: boolean }) =>
-            p.id === saved && p.has_key,
-        );
-        if (!ok) return;
-        const post = await fetch("/api/config/provider", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ provider: saved }),
-        });
-        const out = await post.json();
-        if (!cancelled && out.success) {
-          window.dispatchEvent(
-            new CustomEvent("llm-provider-changed", { detail: saved }),
-          );
-        }
-      } catch {
-        /* ignore */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -811,8 +726,13 @@ export default function Chat() {
       .then((r) => r.json())
       .then((data: unknown) => {
         if (cancelled || !data || typeof data !== "object") return;
-        const mood = (data as { mood?: { permission?: string } }).mood;
-        setMoodPermission(normalizeMoodPermission(mood?.permission));
+        const record = data as {
+          mood?: { permission?: string };
+          persona?: { name?: string };
+        };
+        setMoodPermission(normalizeMoodPermission(record.mood?.permission));
+        const name = record.persona?.name?.trim();
+        if (name) setCompanionName(name);
       })
       .catch(() => {});
     return () => {
@@ -823,15 +743,6 @@ export default function Chat() {
   useEffect(() => {
     chatVoiceOnRef.current = chatVoiceOn;
   }, [chatVoiceOn]);
-
-  useEffect(() => {
-    if (!mobileModelPanelOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileModelPanelOpen(false);
-    };
-    globalThis.addEventListener("keydown", onKey);
-    return () => globalThis.removeEventListener("keydown", onKey);
-  }, [mobileModelPanelOpen]);
 
   useEffect(() => {
     if (!chatPermOpen) return;
@@ -960,15 +871,39 @@ export default function Chat() {
     workspaceContext?: WorkspaceContextPayload,
   ) => {
     setIsLoading(true);
+    const waiting = waitingActivity(capabilityId);
+    const waitingName = waiting.withName
+      ? t(getChatCapability(capabilityId)?.labelKey || "chat.companionFallbackName")
+      : "";
+    setLiveActivity(waiting.withName ? t(waiting.key, { name: waitingName }) : t(waiting.key));
     verboseLog("processChat start", history.length, "messages");
     const assistantId = `assistant-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-    const modelTag = currentModel
-      ? t("chat.modelTagMulti", { model: "Multi-Agent" })
-      : "";
+    const modelTagFor = (name?: string) =>
+      t("chat.modelTagBracket", { tag: name || currentModel || "LLM" });
     setMessages((prev) => [
       ...prev,
-      { id: assistantId, role: "assistant", content: "", modelTag },
+      { id: assistantId, role: "assistant", content: "", modelTag: modelTagFor(currentModel) },
     ]);
+
+    let streamState: MainChatStreamState = emptyMainChatStream(
+      t("chat.waitingUnderstand"),
+    );
+    const errorLabels = {
+      empty: t("chat.accessErrorEmpty"),
+      withWho: (who: string) => t("chat.accessErrorWithWho", { who }),
+      prefix: (who: string, detail: string) =>
+        t("chat.accessErrorPrefix", { who, detail }),
+    };
+    const paintStream = () => {
+      updateAssistantMessage(assistantId, (message) => ({
+        ...message,
+        content: visibleStreamText(streamState, t("chat.waitingUnderstand")),
+        liveTools: streamState.tools,
+        trace: streamState.trace,
+        traceId: streamState.traceId || message.traceId,
+        modelTag: modelTagFor(streamState.modelName),
+      }));
+    };
 
     try {
       const chatPreferences = {
@@ -980,13 +915,6 @@ export default function Chat() {
         chatMemoryRecall: prefs.chatMemoryRecall,
       };
 
-      updateAssistantMessage(assistantId, (message) => ({
-        ...message,
-        content: t("chat.multiAgentWorking"),
-        trace: [],
-        completedAgents: [],
-      }));
-
       const controller = new AbortController();
       abortRef.current = controller;
       const response = await fetch("/api/agent/chat/stream", {
@@ -995,8 +923,12 @@ export default function Chat() {
         body: JSON.stringify(
           buildMainChatStreamPayload({
             messages: history.map((m) => ({ role: m.role, content: m.content })),
-            preferences: chatPreferences,
+            preferences: {
+              ...chatPreferences,
+              companionMode: companionOn,
+            },
             workspaceContext,
+            agentId: getChatCapability(capabilityId)?.agentId,
           }),
         ),
         signal: controller.signal,
@@ -1005,8 +937,16 @@ export default function Chat() {
         const errData = await response
           .json()
           .catch(() => ({ error: "Unknown error" }));
+        const rawDetail = errData.detail || errData.error || "";
+        const detail =
+          typeof rawDetail === "string" ? rawDetail.trim() : "";
         throw new Error(
-          errData.detail || errData.error || `Error ${response.status}`,
+          formatProviderError(
+            detail || `HTTP ${response.status}`,
+            undefined,
+            undefined,
+            errorLabels,
+          ),
         );
       }
 
@@ -1014,12 +954,6 @@ export default function Chat() {
       const decoder = new TextDecoder();
       let done = false;
       let buffer = "";
-      let finalResponse = "";
-      let streamContent = "";
-      let modelName = "";
-      let traceId = "";
-      let graphId = "";
-      let completedAgents: string[] = [];
       let pendingStreamError: Error | undefined;
 
       while (!done) {
@@ -1027,218 +961,57 @@ export default function Chat() {
         done = doneReading;
         buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
         buffer = parseSseChunk(buffer, (event) => {
-          if (event.type === "metadata") {
-            modelName = event.model || event.provider || "LLM";
-            traceId = event.trace_id || traceId;
-            graphId = event.graph_id || graphId;
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              modelTag: t("chat.modelTagMulti", { model: modelName }),
-              traceId,
-            }));
-            return;
-          }
+          streamState = applyMainChatEvent(
+            streamState,
+            event as unknown as Record<string, unknown>,
+          );
 
-          if (event.type === "graph_selected") {
-            graphId = event.graph_id || graphId;
-            if (event.agent_id) {
-              const assistant = getAssistantByAgentId(event.agent_id);
-              updateAssistantMessage(assistantId, (message) => ({
-                ...message,
-                content: assistant
-                  ? `${assistant.displayName} 正在接手…`
-                  : t("chat.multiAgentRouting", { agent: event.agent_id || "…" }),
-                trace: [
-                  ...(message.trace || []),
-                  {
-                    type: "graph_selected",
-                    title: "已选择专业助手",
-                    detail: assistant?.displayName || event.agent_id,
-                  },
-                ],
-              }));
-            }
-            return;
-          }
-
-          if (event.type === "assistant_selected") {
-            const assistant = event.agent_id ? getAssistantByAgentId(event.agent_id) : null;
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              content: assistant
-                ? `${assistant.displayName} 正在接手…`
-                : t("chat.multiAgentRouting", { agent: event.agent_id || "…" }),
+          if (event.type === "recipe_started" && !streamState.text.trim()) {
+            streamState = {
+              ...streamState,
+              status: "正在执行工作流…",
               trace: [
-                ...(message.trace || []),
-                {
-                  type: "assistant_selected",
-                  title: "专业助手接手",
-                  detail:
-                    event.assistant?.displayName ||
-                    event.assistant?.display_name ||
-                    assistant?.description ||
-                    event.agent_id,
-                },
+                ...streamState.trace,
+                { type: "recipe_started", title: "工作流启动", detail: event.tool_name },
               ],
-            }));
-            return;
-          }
-
-          if (event.completed_agents?.length) {
-            completedAgents = event.completed_agents;
-          }
-
-          if (event.type === "token" && event.content) {
-            streamContent += event.content;
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              content: streamContent,
-            }));
-            return;
-          }
-
-          if (event.type === "decision") {
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              content: t("chat.multiAgentRouting", {
-                agent: event.next_agent || "…",
-              }),
-              trace: [
-                ...(message.trace || []),
-                {
-                  type: "decision",
-                  title: t("chat.dispatchTo", {
-                    agent: String(event.next_agent ?? "…"),
-                  }),
-                  detail: summarizeTraceText(
-                    event.guidance || t("chat.noExtraGuidance"),
-                  ),
-                },
-              ],
-              completedAgents,
-            }));
-            return;
-          }
-
-          if (event.type === "agent_result") {
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              content: t("chat.multiAgentDoneAgent", {
-                agent: event.agent_id || "agent",
-              }),
-              trace: [
-                ...(message.trace || []),
-                {
-                  type: "agent_result",
-                  title: t("chat.agentCompleted", {
-                    agent: event.agent_id || "agent",
-                  }),
-                  detail: summarizeTraceText(event.content || ""),
-                },
-              ],
-              completedAgents,
-            }));
-            return;
-          }
-
-          if (event.type === "recipe_started") {
-            const assistant = event.agent_id ? getAssistantByAgentId(event.agent_id) : null;
-            updateAssistantMessage(assistantId, (message) => ({
-              ...message,
-              content: `${assistant?.displayName || event.agent_id || "专业助手"} 正在执行工作流…`,
-              trace: [
-                ...(message.trace || []),
-                {
-                  type: "recipe_started",
-                  title: "Recipe 工作流启动",
-                  detail: event.tool_name,
-                },
-              ],
-            }));
-            return;
+            };
           }
 
           if (event.type === "recipe_completed" || event.type === "recipe_failed") {
             appendRecipeCard(assistantId, event);
-            return;
-          }
-
-          if (event.type === "final") {
-            finalResponse = event.response || finalResponse;
-            if (graphId === "chat") {
-              streamContent = finalResponse || streamContent;
-              updateAssistantMessage(assistantId, (message) => ({
-                ...message,
-                content: streamContent,
-              }));
-            } else {
-              updateAssistantMessage(assistantId, (message) => ({
-                ...message,
-                trace: [
-                  ...(message.trace || []),
-                  {
-                    type: "final",
-                    title: t("chat.finalResponseDone"),
-                    detail: summarizeTraceText(event.response || ""),
-                  },
-                ],
-                completedAgents,
-              }));
-            }
-            return;
           }
 
           if (event.type === "error") {
-            pendingStreamError = new Error(
-              String(
-                event.detail ||
-                  event.message ||
-                  event.error ||
-                  "Agent chat stream failed",
-              ),
+            const formatted = formatProviderError(
+              streamState.error || String(event.detail || event.message || event.error || ""),
+              streamState.provider,
+              streamState.modelName,
+              errorLabels,
             );
-            return;
+            streamState = { ...streamState, error: formatted };
+            pendingStreamError = new Error(formatted);
           }
+
+          paintStream();
         });
         if (pendingStreamError) throw pendingStreamError;
       }
 
-      const isMultiUi = graphId !== "chat";
-      const agentBadges =
-        isMultiUi && completedAgents.length > 0
-          ? t("chat.collabAgents", { agents: completedAgents.join(" → ") })
-          : "";
+      const modelName = streamState.modelName;
+      const traceId = streamState.traceId;
       const traceBadge = traceId ? t("chat.traceLine", { id: traceId }) : "";
       const displayContent =
-        (isMultiUi ? finalResponse || streamContent : streamContent || finalResponse) ||
-        t("chat.noResponse");
+        visibleStreamText(streamState, t("chat.noResponse")) || t("chat.noResponse");
 
       updateAssistantMessage(assistantId, (message) => ({
         ...message,
-        content: displayContent + agentBadges + traceBadge,
-        modelTag: isMultiUi
-          ? t("chat.modelTagMulti", { model: modelName || "LLM" })
-          : t("chat.modelTagBracket", { tag: modelName || currentModel || "LLM" }),
+        content: displayContent + traceBadge,
+        liveTools: streamState.tools,
+        trace: streamState.trace,
+        modelTag: modelTagFor(modelName),
         traceId,
-        completedAgents,
-        participation: isMultiUi
-          ? [
-              {
-                kind: "dialogue",
-                title: t("chat.participationOrchestration"),
-                detail: `${modelName || "LLM"}（Multi-Agent / ${graphId || "orchestrator"}）`,
-              },
-              ...(completedAgents.length > 0
-                ? [
-                    {
-                      kind: "agents",
-                      title: t("chat.participationAgents"),
-                      detail: completedAgents.join(" → "),
-                    },
-                  ]
-                : []),
-            ]
-          : message.participation,
+        completedAgents: [],
+        participation: undefined,
       }));
       // ── task completed successfully ───────────────────────────────────────────────
       playSound("complete");
@@ -1268,21 +1041,33 @@ export default function Chat() {
         setMessages((prev) => {
           const updated = [...prev];
           const index = updated.findIndex((m) => m.id === assistantId);
-          if (index !== -1)
+          if (index !== -1) {
+            const raw =
+              error instanceof Error ? error.message : t("chat.connectionLost");
+            const formatted = formatProviderError(
+              raw,
+              streamState.provider,
+              streamState.modelName,
+              errorLabels,
+            );
+            const shown = t("chat.genericError", { msg: formatted });
+            const previous = updated[index].content || "";
+            const keepMedia = /A2UI_MEDIA:|\/api\/media\/|https?:\/\//.test(previous);
             updated[index] = {
               ...updated[index],
-              content: t("chat.genericError", {
-                msg:
-                  error instanceof Error
-                    ? error.message
-                    : t("chat.connectionLost"),
-              }),
+              liveTools: streamState.tools,
+              content:
+                keepMedia && !previous.includes(formatted)
+                  ? `${previous}\n\n${shown}`
+                  : shown,
             };
+          }
           return updated;
         });
       }
     } finally {
       abortRef.current = null;
+      setLiveActivity(null);
       setIsLoading(false);
     }
   };
@@ -1518,16 +1303,19 @@ export default function Chat() {
           setMessages((prev) => {
             const updated = [...prev];
             const idx = updated.findIndex((m) => m.id === assistantId);
-            if (idx !== -1)
+            if (idx !== -1) {
+              const raw = err instanceof Error ? err.message : t("chat.fileProcessFail");
               updated[idx] = {
                 ...updated[idx],
                 content: t("chat.genericError", {
-                  msg:
-                    err instanceof Error
-                      ? err.message
-                      : t("chat.fileProcessFail"),
+                  msg: formatProviderError(raw, undefined, undefined, {
+                    empty: t("chat.accessErrorEmpty"),
+                    withWho: (who) => t("chat.accessErrorWithWho", { who }),
+                    prefix: (who, detail) => t("chat.accessErrorPrefix", { who, detail }),
+                  }),
                 }),
               };
+            }
             return updated;
           });
         }
@@ -1551,18 +1339,15 @@ export default function Chat() {
     await processChat(newHistory);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const sk = prefs.submitKey;
-    const isEnter = e.key === "Enter";
-    const triggered =
-      (sk === "enter" && isEnter && !e.shiftKey && !e.metaKey && !e.ctrlKey) ||
-      (sk === "shift+enter" && isEnter && e.shiftKey) ||
-      (sk === "cmd+enter" && isEnter && (e.metaKey || e.ctrlKey));
-    if (triggered) {
-      e.preventDefault();
-      handleSubmit();
-    }
-  };
+  const focusComposer = useCallback((nextValue?: string) => {
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el || el.disabled) return;
+      el.focus();
+      const end = (nextValue ?? el.value).length;
+      el.setSelectionRange(end, end);
+    });
+  }, []);
 
   const continuePlaceholder = useMemo(() => {
     if (prefs.submitKey === "shift+enter")
@@ -1581,29 +1366,119 @@ export default function Chat() {
 
   const applyHeroPrompt = useCallback((text: string) => {
     setInput(text);
-    queueMicrotask(() => inputRef.current?.focus());
-  }, [setInput]);
+    focusComposer(text);
+  }, [focusComposer, setInput]);
 
-  const chatSettingsOpen = isMdLayout
-    ? modelPanelOpen
-    : mobileModelPanelOpen;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(0);
+  const slashIntent = input.trimStart().startsWith("/");
+  const slashQuery = slashIntent ? input.trimStart().slice(1) : "";
+  const slashOpen = slashIntent && !slashDismissed;
+  const menuOpen = pickerOpen || slashOpen;
+  const menuItems = filterChatCapabilities(slashOpen ? slashQuery : "", (key) => t(key));
 
-  const chatInputPlaceholder = t("chat.inputPlaceholder");
+  useEffect(() => {
+    if (!slashIntent) setSlashDismissed(false);
+  }, [slashIntent]);
 
-  const toggleSettingsPanel = useCallback(() => {
-    if (isMdLayout) {
-      setModelPanelOpen((open) => !open);
+  useEffect(() => {
+    setHighlightIndex(0);
+  }, [slashQuery, menuOpen]);
+
+  const pickCapability = useCallback((id: string, fillPrompt: boolean) => {
+    if (!fillPrompt && capabilityId === id) {
+      setCapabilityId(null);
+      setPickerOpen(false);
+      focusComposer();
       return;
     }
-    setMobileModelPanelOpen((open) => !open);
-  }, [isMdLayout]);
+    const cap = getChatCapability(id);
+    const nextInput = fillPrompt && cap ? t(cap.promptKey) : input.trimStart().startsWith("/") && cap ? t(cap.promptKey) : null;
+    setCapabilityId(id);
+    setPickerOpen(false);
+    setSlashDismissed(false);
+    if (nextInput != null) {
+      setInput(nextInput);
+      focusComposer(nextInput);
+      return;
+    }
+    focusComposer();
+  }, [capabilityId, focusComposer, input, setInput, t]);
 
-  const tabBtnBase =
-    "flex size-9 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:ring-2 focus-visible:ring-[color:rgba(255,149,0,0.35)]";
-  const tabBtnOn =
-    "bg-[var(--nav-active-fill)] text-[color:var(--accent)]";
-  const tabBtnOff =
-    "text-[color:var(--label-secondary)] hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)]";
+  const clearCapability = useCallback(() => {
+    setCapabilityId(null);
+    setPickerOpen(false);
+    focusComposer();
+  }, [focusComposer]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (menuOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (menuItems.length === 0) return;
+        setHighlightIndex((index) => Math.min(menuItems.length - 1, index + 1));
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (menuItems.length === 0) return;
+        setHighlightIndex((index) => Math.max(0, index - 1));
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setPickerOpen(false);
+        setSlashDismissed(true);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        const item = menuItems[Math.min(highlightIndex, Math.max(menuItems.length - 1, 0))];
+        if (item) pickCapability(item.id, slashOpen || !input.trim() || input.trimStart().startsWith("/"));
+        else setPickerOpen(false);
+        return;
+      }
+    }
+    const sk = prefs.submitKey;
+    const isEnter = e.key === "Enter";
+    const triggered =
+      (sk === "enter" && isEnter && !e.shiftKey && !e.metaKey && !e.ctrlKey) ||
+      (sk === "shift+enter" && isEnter && e.shiftKey) ||
+      (sk === "cmd+enter" && isEnter && (e.metaKey || e.ctrlKey));
+    if (triggered) {
+      e.preventDefault();
+      if (!isLoading) handleSubmit();
+    }
+  };
+
+  const fillOnPick = slashOpen || !input.trim();
+  const companionLabel = companionName || t("chat.companionFallbackName");
+  const capabilityBar = (
+    <ChatCapabilityBar
+      activeId={capabilityId}
+      companionOn={companionOn}
+      companionName={companionName}
+      menuOpen={menuOpen}
+      slashQuery={slashOpen ? slashQuery : ""}
+      highlightIndex={highlightIndex}
+      busy={isLoading}
+      fillOnPick={fillOnPick}
+      t={t}
+      onPick={pickCapability}
+      onClear={clearCapability}
+      onToggleCompanion={() => setCompanionOn((on) => !on)}
+      onOpenMenu={() => {
+        setSlashDismissed(false);
+        setPickerOpen(true);
+        setHighlightIndex(0);
+        focusComposer();
+      }}
+      onHighlight={setHighlightIndex}
+    />
+  );
+
+  const chatInputPlaceholder = t("chat.inputPlaceholder");
 
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col bg-transparent font-sans text-[color:var(--foreground)]">
@@ -1611,33 +1486,6 @@ export default function Chat() {
       <header className="chrome-bar z-10 flex h-[58px] flex-shrink-0 items-center justify-end px-5">
         <div className="mr-3">
           <TaskRunningIndicator />
-        </div>
-        <div
-          role="tablist"
-          aria-label={t("chat.workspace.railTablistAria")}
-          aria-expanded={chatSettingsOpen}
-          aria-controls={
-            isMdLayout
-              ? "chat-settings-panel"
-              : "chat-settings-panel-mobile"
-          }
-          className="flex items-center gap-0.5 rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] p-0.5 shadow-sm"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={chatSettingsOpen}
-            aria-label={t("chat.topPanelToggleAria")}
-            title={t("chat.topPanelToggleTitle")}
-            onClick={toggleSettingsPanel}
-            className={`${tabBtnBase} ${chatSettingsOpen ? tabBtnOn : tabBtnOff}`}
-          >
-            <SlidersHorizontal
-              className="h-5 w-5"
-              strokeWidth={2.25}
-              aria-hidden
-            />
-          </button>
         </div>
       </header>
 
@@ -1667,7 +1515,7 @@ export default function Chat() {
               multimodalRef={multimodalRef}
               attachedFiles={attachedFiles}
               onFilesChange={setAttachedFiles}
-              placeholder={chatInputPlaceholder}
+              placeholder={isLoading ? t("chat.inputLocked") : chatInputPlaceholder}
               onKeyDown={handleKeyDown}
               chatVoiceOn={chatVoiceOn}
               onVoiceToggle={toggleChatVoice}
@@ -1675,7 +1523,20 @@ export default function Chat() {
               canSubmit={!!input.trim() || attachedFiles.length > 0}
               onSubmit={() => handleSubmit()}
               onStop={stopGeneration}
-              onApplyPrompt={applyHeroPrompt}
+              onApplyPrompt={(_text, id) => {
+                if (id) pickCapability(id, true);
+                else applyHeroPrompt(_text);
+              }}
+              composerTop={capabilityBar}
+              companionNote={
+                companionOn
+                  ? t("chat.companionThread", { name: companionLabel })
+                  : null
+              }
+              quickStarts={CHAT_CAPABILITIES.filter((item) => item.featured).map((item) => ({
+                id: item.id,
+                label: t(item.promptKey),
+              }))}
               chatVoiceTip={chatVoiceTip}
               moodPermission={moodPermission}
               onMoodPick={(next) => void handleMainMoodPick(next)}
@@ -1687,7 +1548,30 @@ export default function Chat() {
         <div className="mx-auto w-full max-w-5xl px-5 py-8 lg:px-8">
           {/* ── Messages ─────────────────────────────────────────────── */}
             <div className="space-y-6 pb-4">
-              {messages.map((m) => (
+              {companionOn ? (
+                <p className="text-[13px] font-medium text-[color:var(--foreground)]">
+                  {t("chat.companionThread", { name: companionLabel })}
+                </p>
+              ) : null}
+              {messages.map((m) => {
+                const showWaiting =
+                  isLoading &&
+                  Boolean(liveActivity) &&
+                  m.role === "assistant" &&
+                  m.id === messages[messages.length - 1]?.id &&
+                  !assistantHasProgress(m);
+                if (showWaiting) {
+                  return (
+                    <p
+                      key={m.id}
+                      role="status"
+                      className="px-1 py-1 text-[13px] font-medium text-[color:var(--foreground)]"
+                    >
+                      {liveActivity}
+                    </p>
+                  );
+                }
+                return (
                 <div
                   key={m.id}
                   className={`flex w-full animate-in fade-in slide-in-from-bottom-2 duration-300 ${
@@ -1722,11 +1606,35 @@ export default function Chat() {
                           </div>
                         )}
                         <div className="text-[14px] leading-7">
+                          {m.liveTools && m.liveTools.length > 0 && (
+                            <div className="mb-3 flex flex-wrap gap-2">
+                              {m.liveTools.map((tool) => {
+                                const activityKey = toolActivityKey(
+                                  tool.name,
+                                  tool.phase === "result" ? "result" : "call",
+                                  m.content,
+                                );
+                                const failed = activityKey.endsWith("Failed");
+                                return (
+                                <span
+                                  key={`${m.id}-${tool.id}-${tool.phase}-${failed ? "failed" : "ok"}`}
+                                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                                    failed
+                                      ? "border-[color:color-mix(in_srgb,var(--foreground)_28%,transparent)] bg-[var(--page-canvas)] text-[color:var(--label-secondary)]"
+                                      : "border-[color:var(--separator-subtle)] bg-[var(--page-canvas)] text-[color:var(--foreground)]"
+                                  }`}
+                                >
+                                  {t(activityKey)}
+                                </span>
+                                );
+                              })}
+                            </div>
+                          )}
                           {Array.isArray(m.trace) && m.trace.length > 0 && (
                             <details className="mb-4 rounded-2xl border border-[color:var(--separator-subtle)] bg-[color:color-mix(in_srgb,var(--foreground)_2%,transparent)] px-3 py-2">
                               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--label-secondary)] hover:text-[color:var(--foreground)] [&::-webkit-details-marker]:hidden">
                                 <span>
-                                  Agent Trace · {m.trace.length} steps
+                                  Trace · {m.trace.length} steps
                                 </span>
                                 <span className="rounded-full bg-[var(--card-bg)] px-2 py-0.5 text-[10px] normal-case tracking-normal ring-1 ring-[color:var(--separator-subtle)]">
                                   Debug
@@ -1774,20 +1682,8 @@ export default function Chat() {
                     )}
                   </div>
                 </div>
-              ))}
-
-              {isLoading && (
-                <div className="flex justify-start items-center gap-3">
-                  <div className="flex gap-1">
-                    <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-amber-300 [animation-delay:-0.3s]" />
-                    <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-orange-400 [animation-delay:-0.15s]" />
-                    <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-sky-400" />
-                  </div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[color:var(--label-secondary)]">
-                    {t("chat.generating")}
-                  </span>
-                </div>
-              )}
+                );
+              })}
               <div ref={messagesEndRef} />
             </div>
         </div>
@@ -1804,6 +1700,7 @@ export default function Chat() {
               </div>
             ) : null}
             <div className="card-surface overflow-visible rounded-[18px] shadow-[0_6px_32px_-8px_rgba(0,0,0,0.07)] ring-1 ring-[color:color-mix(in_srgb,var(--foreground)_08%,transparent)] transition-[box-shadow,ring-color] focus-within:shadow-[0_12px_44px_-10px_rgba(0,0,0,0.1)] focus-within:ring-2 focus-within:ring-[color:rgba(255,149,0,0.28)] dark:shadow-[0_10px_40px_-12px_rgba(0,0,0,0.5)]">
+              {capabilityBar}
               <MultimodalInput
                 ref={multimodalRef}
                 inputRef={inputRef}
@@ -1813,7 +1710,8 @@ export default function Chat() {
                 onKeyDown={handleKeyDown}
                 files={attachedFiles}
                 onFilesChange={setAttachedFiles}
-                placeholder={continuePlaceholder}
+                placeholder={isLoading ? t("chat.inputLocked") : continuePlaceholder}
+                disabled={isLoading}
               />
               <ChatInputToolbar
                 multimodalRef={multimodalRef}
@@ -1841,79 +1739,7 @@ export default function Chat() {
         </footer>
       )}
         </div>
-
-        <div className="relative hidden shrink-0 md:block">
-          <aside
-            id="chat-settings-panel"
-            className={`chrome-rail flex h-full flex-col overflow-hidden transition-[width] duration-200 ease-out ${modelPanelOpen ? "chrome-rail-edge-left w-72" : "w-0 border-l-0"}`}
-          >
-            <div className="flex h-full w-72 flex-col overflow-hidden">
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
-                    <div className="mb-4 flex flex-col gap-3">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold tracking-tight text-[color:var(--foreground)]">
-                          {t("chat.panelTitle")}
-                        </h3>
-                        <p className="mt-1 text-[11px] leading-relaxed text-[color:var(--label-secondary)]">
-                          {t("chat.panelSubtitle")}
-                        </p>
-                      </div>
-                      <div className="h-px bg-[color:var(--separator-subtle)]" />
-                    </div>
-                    <div className="flex flex-col gap-5">
-                      <ChatConversationPrefsCards />
-                      <DefaultLLMProviderSection />
-                      <MediaModelSelector panelLayout />
-                      <ChatSettingsQuickLinks />
-                    </div>
-                  </div>
-              </div>
-            </div>
-          </aside>
-        </div>
       </div>
-
-      {mobileModelPanelOpen && (
-        <>
-          <div
-            role="presentation"
-            className="fixed inset-0 z-[55] bg-black/20 backdrop-blur-[3px] md:hidden"
-            onClick={() => setMobileModelPanelOpen(false)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setMobileModelPanelOpen(false);
-            }}
-          />
-          <aside
-            id="chat-settings-panel-mobile"
-            className="chrome-rail chrome-rail-edge-left fixed inset-y-0 right-0 z-[60] flex w-[min(18rem,calc(100vw-1.5rem))] flex-col overflow-hidden shadow-[-12px_0_40px_rgba(0,0,0,0.06)] animate-in slide-in-from-right duration-200 md:hidden"
-          >
-            <div className="flex h-full flex-col overflow-hidden">
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
-                    <div className="mb-4 flex flex-col gap-3">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold tracking-tight text-[color:var(--foreground)]">
-                          {t("chat.panelTitle")}
-                        </h3>
-                        <p className="mt-1 text-[11px] leading-relaxed text-[color:var(--label-secondary)]">
-                          {t("chat.panelSubtitle")}
-                        </p>
-                      </div>
-                      <div className="h-px bg-[color:var(--separator-subtle)]" />
-                    </div>
-                    <div className="flex flex-col gap-5">
-                      <ChatConversationPrefsCards />
-                      <DefaultLLMProviderSection />
-                      <MediaModelSelector panelLayout />
-                      <ChatSettingsQuickLinks />
-                    </div>
-                  </div>
-              </div>
-            </div>
-          </aside>
-        </>
-      )}
 
       {activeTraceId && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/35 px-4 py-6 backdrop-blur-sm sm:items-center">
@@ -1921,7 +1747,7 @@ export default function Chat() {
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-amber-50 via-white to-slate-50 px-5 py-4">
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-600">
-                  Multi-Agent Trace
+                  Trace
                 </div>
                 <div className="mt-1 font-mono text-xs text-slate-500">
                   {activeTraceId}
@@ -2015,8 +1841,6 @@ export default function Chat() {
                           event.guidance ||
                           event.content ||
                           event.response ||
-                          event.next_agent ||
-                          event.agent_id ||
                           "";
 
                         return (
@@ -2035,11 +1859,6 @@ export default function Chat() {
                             {eventSummary ? (
                               <div className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
                                 {summarizeTraceText(eventSummary, 400)}
-                              </div>
-                            ) : null}
-                            {event.completed_agents?.length ? (
-                              <div className="mt-2 text-xs text-slate-500">
-                                Agents: {event.completed_agents.join(" → ")}
                               </div>
                             ) : null}
                           </div>

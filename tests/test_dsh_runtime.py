@@ -46,6 +46,67 @@ def test_dsh_chat_model_generate(monkeypatch):
     assert "echo:ping" in result.content
 
 
+def test_dsh_chat_model_raises_on_auth_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.dsh_chat_model import DshChatModel
+    from core.llm_provider import LLMAccessError
+
+    monkeypatch.setattr(
+        "core.dsh_runtime.run_completion",
+        lambda prompt, session_id=None, cwd=None, system_prompt=None: SimpleNamespace(
+            final_response="",
+            finish_reason="error",
+            events=[{"message": "401 authentication failed"}],
+        ),
+    )
+    model = DshChatModel(model_name="glm-5.3-flash")
+    with pytest.raises(LLMAccessError, match="401|身份|密钥|API"):
+        model.invoke([HumanMessage(content="ping")])
+
+
+def test_dsh_chat_model_retries_after_freellm_model_switch(monkeypatch):
+    from types import SimpleNamespace
+
+    from core.dsh_chat_model import DshChatModel
+    from core.llm_provider import get_current_model, reset_provider_switch_state
+
+    calls = {"n": 0}
+
+    def _run(prompt, session_id=None, cwd=None, system_prompt=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return SimpleNamespace(
+                final_response="",
+                finish_reason="error",
+                events=[{"message": "HTTP 429 rate limit"}],
+            )
+        return SimpleNamespace(
+            final_response=f"ok:{prompt}",
+            finish_reason="completed",
+            events=[],
+        )
+
+    reset_provider_switch_state()
+    monkeypatch.setattr("core.dsh_runtime.shutdown_dsh_runtime", lambda: None)
+    monkeypatch.setattr("core.dsh_runtime.run_completion", _run)
+    monkeypatch.setattr("core.llm_provider.freellm_model_is_cooling", lambda model, *, now_ms=None: False)
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    monkeypatch.setattr(
+        "core.llm_provider.get_api_key",
+        lambda pid=None: "freellm-test-key-123456",
+    )
+
+    model = DshChatModel(model_name="qwen3.8-27b")
+    result = model.invoke([HumanMessage(content="ping")])
+    assert calls["n"] == 2
+    assert "同供应商模型" in result.content
+    assert "ok:ping" in result.content
+    assert get_current_model() != "qwen3.8-27b"
+    reset_provider_switch_state()
+
+
 def test_get_chat_llm_returns_dsh_by_default(monkeypatch):
     monkeypatch.setenv("AI_RUNTIME", "dsh")
     from core.llm_provider import get_chat_llm
@@ -85,6 +146,7 @@ def test_augmented_executor_enters_dsh(monkeypatch):
 
     async def _fake_turn(*args, **kwargs):
         seen["system_prompt"] = kwargs.get("system_prompt")
+        seen["tool_names"] = list(kwargs.get("tool_names") or [])
         seen["called"] = True
         return _Result()
 
@@ -110,6 +172,8 @@ def test_augmented_executor_enters_dsh(monkeypatch):
     assert seen.get("called") is True
     assert "You are the media agent. Keep this role." in seen["system_prompt"]
     assert "generate_image" in seen["system_prompt"]
+    assert seen["tool_names"] == ["generate_image", "search_web"]
+    assert "bony_call_tool" not in seen["tool_names"]
     assert result["final_response"] == "pong"
 
 
@@ -207,6 +271,65 @@ def test_provider_patch_freellm_reuses_llm_pi_ai(monkeypatch, tmp_path):
     assert "bony-freellm:" in sdk
 
 
+def test_provider_patch_deepseek_base_url_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh-home"))
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("LLM_MODEL", "DeepSeek-V4.1-Flash-1017")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://203.0.113.10:18888/v1")
+    from core.dsh_runtime import write_provider_patch
+
+    minimal = write_provider_patch("sdk-minimal").read_text(encoding="utf-8")
+    assert "bony-deepseek:" in minimal
+    assert "http://203.0.113.10:18888/v1" in minimal
+    assert "https://api.deepseek.com" not in minimal
+    assert "DeepSeek-V4.1-Flash-1017" in minimal
+
+
+def test_custom_deepseek_gateway_defaults_to_listed_text_model(monkeypatch):
+    """自建网关没有官方 id 时，未设置 LLM_MODEL 应使用分组里实际提供的文本模型。"""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://203.0.113.10:18888/v1")
+    from core.llm_provider import (
+        PROVIDERS,
+        deepseek_chat_catalog,
+        deepseek_selectable_models,
+        get_current_model,
+    )
+
+    assert get_current_model() == "DeepSeek-Flash-1214"
+    catalog = {row["id"]: row for row in deepseek_chat_catalog()}
+    assert catalog["DeepSeek-Flash-1214"]["available"] is True
+    assert catalog["deepseek-flash"]["available"] is False
+    assert catalog["deepseek-v4-pro"]["available"] is False
+    assert "当前 base URL 不可用" in catalog["deepseek-flash"]["note"]
+    assert "DeepSeek-V4.1-Flash-1017" not in catalog
+    assert deepseek_selectable_models() == ["DeepSeek-Flash-1214"]
+    assert PROVIDERS["deepseek"].default_model == "deepseek-flash"
+    assert PROVIDERS["deepseek"].available_models == ["deepseek-flash", "deepseek-v4-pro"]
+
+
+def test_official_deepseek_catalog_stays_when_base_url_is_official(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_BASE_URL", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    from core.llm_provider import deepseek_chat_catalog, get_current_model
+
+    assert get_current_model() == "deepseek-flash"
+    catalog = deepseek_chat_catalog()
+    assert [row["id"] for row in catalog] == ["deepseek-flash", "deepseek-v4-pro"]
+    assert all(row["available"] for row in catalog)
+
+
+def test_explicit_llm_model_is_not_rewritten_on_custom_gateway(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("LLM_MODEL", "DeepSeek-V4.1-Flash-1017")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://203.0.113.10:18888/v1")
+    from core.llm_provider import get_current_model
+
+    assert get_current_model() == "DeepSeek-V4.1-Flash-1017"
+
+
 # Live chat catalogs. Retired ids stay out. OpenRouter keeps the single id "openrouter".
 _CHAT_PROVIDERS = {
     "alibaba": {
@@ -269,6 +392,7 @@ _CHAT_PROVIDERS = {
 def test_seven_chat_providers_register_once_on_llm_pi_ai(monkeypatch, tmp_path):
     monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh-home"))
     monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_BASE_URL", raising=False)
     from core.dsh_runtime import resolve_dsh_provider_model, write_provider_patch
     from core.llm_provider import PROVIDERS
 
@@ -327,6 +451,53 @@ def test_missing_openrouter_key_names_env_and_skips_harness(monkeypatch, tmp_pat
     assert "OpenRouter" in message
     assert "openrouter" in message
     assert "sk-" not in message
+
+
+def test_harness_create_switches_cooled_freellm_model(monkeypatch, tmp_path):
+    """Creating a harness must switch off a cooled FreeLLM model before spawn."""
+    import sqlite3
+    import time
+
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh-home"))
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    monkeypatch.setattr(
+        "core.llm_provider.get_api_key",
+        lambda pid=None: "freellm-test-key-123456",
+    )
+    monkeypatch.setattr("core.dsh_runtime.shutdown_dsh_runtime", lambda: None)
+
+    db = tmp_path / "freeapi.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE rate_limit_cooldowns (platform TEXT, model_id TEXT, expires_at_ms INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO rate_limit_cooldowns VALUES (?, ?, ?)",
+        ("router", "qwen3.8-27b", int(time.time() * 1000) + 60_000),
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr("core.llm_provider.freellm_cooldown_db_path", lambda: db)
+
+    seen = {"model": None}
+
+    def _boom():
+        from core.llm_provider import get_current_model
+
+        seen["model"] = get_current_model()
+        raise AssertionError("stop-after-prepare")
+
+    monkeypatch.setattr("core.dsh_runtime._import_harness", _boom)
+    from core.dsh_runtime import DshHarnessPool
+    from core.llm_provider import reset_provider_switch_state
+
+    reset_provider_switch_state()
+    with pytest.raises(AssertionError, match="stop-after-prepare"):
+        DshHarnessPool()._create(profile="sdk-minimal", cwd=None, with_mcp=False)
+    assert seen["model"] != "qwen3.8-27b"
+    assert str(seen["model"]).lower().startswith("qwen")
+    reset_provider_switch_state()
 
 
 def test_legacy_missing_openrouter_key_does_not_construct_chatopenai(monkeypatch):
@@ -409,6 +580,27 @@ def test_sdk_minimal_disables_shell_tools():
     assert "disabled: true" in text
     assert "Do not call tools" in text
     assert any(path.name == "sdk-minimal-no-shell.patch.yml" for path in minimal)
+    sdk = extra_profile_patches("sdk")
+    sdk_text = "\n".join(path.read_text(encoding="utf-8") for path in sdk)
+    assert "id: tool-bash" in sdk_text
+    assert "id: tool-fs" in sdk_text
+    assert any(path.name == "sdk-no-repo-tools.patch.yml" for path in sdk)
+
+
+def test_allowed_tools_use_public_mcp_names():
+    from core.augmented_llm import _append_tool_allowlist
+    from core.dsh_runtime import mcp_public_tool_name
+
+    class _Tool:
+        name = "generate_image"
+
+    assert mcp_public_tool_name("generate_image") == "mcp__bony__generate_image"
+    assert mcp_public_tool_name("bony_call_tool") == ""
+    text, count = _append_tool_allowlist("sys", [_Tool()])
+    assert count == 1
+    assert "mcp__bony__generate_image" in text
+    assert "generate_image," not in text
+    assert "unknown tool" in text
 
 
 def test_harness_profiles_pin_jsonl_session_compression(tmp_path):
@@ -463,6 +655,48 @@ def test_write_mcp_patch_uses_port(monkeypatch, tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "36999" in text
     assert "serverName: bony" in text
+    assert "- insert:" in text
+    assert "toolLoading:" not in text
+
+
+def test_mcp_client_patch_is_inserted(monkeypatch, tmp_path):
+    """A bare id overlay is skipped. The sdk profile must actually contain the client."""
+    import os
+    import subprocess
+
+    from core.dsh_runtime import describe_dsh_binary, extra_profile_patches, write_mcp_patch
+
+    info = describe_dsh_binary()
+    if not info.get("exists"):
+        pytest.skip(f"dsh binary unavailable: {info.get('error', info.get('source'))}")
+
+    home = tmp_path / "dsh-home"
+    home.mkdir()
+    monkeypatch.setenv("DSH_HOME", str(home))
+    mcp_patch = write_mcp_patch("abc123")
+    patches = [*extra_profile_patches("sdk"), mcp_patch]
+    command = [info["path"], "--profile", "sdk"]
+    for patch in patches:
+        command.extend(["--patch", str(patch)])
+    command.append("--dump-config")
+    proc = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "DSH_HOME": str(home)},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "not found" not in proc.stderr
+    assert "id: bony-mcp-client" in proc.stdout
+    assert "mcp__" not in proc.stderr
+    block = _persistence_config_block(proc.stdout, "bony-mcp-client")
+    assert "serverName: bony" in block
+    assert "allow=abc123" in block
+    assert "toolLoading" not in block
+    bash = _persistence_config_block(proc.stdout, "tool-bash")
+    assert "disabled: true" in bash
 
 
 def test_discover_langchain_tools_finds_web_search():
@@ -518,6 +752,57 @@ def test_harness_pool_reuses_client_until_provider_or_tools_change(monkeypatch, 
     assert rebuilt is not first
     assert first.closed and other.closed and minimal.closed
     assert not rebuilt.closed
+
+
+def test_douyin_cli_tools_are_on_the_harness_bridge(monkeypatch, tmp_path):
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh-home"))
+    from core.dsh_runtime import publish_tool_allowlist
+    from services.bony_tools_mcp_server import (
+        _TOOL_CATALOG,
+        _TOOL_MODULES,
+        allow_names_from_token,
+        tool_call_allowed,
+        visible_tool_names,
+    )
+
+    assert "tools.douyin_cli_tools" in _TOOL_MODULES
+    assert "douyin_cli_status" in _TOOL_CATALOG
+    assert "douyin_cli_video_list" in _TOOL_CATALOG
+    assert "不能上传" in (_TOOL_CATALOG["douyin_cli_status"].description or "")
+    token = publish_tool_allowlist(["publish_content", "douyin_cli_status", "douyin_cli_video_list"])
+    allowed = allow_names_from_token(token)
+    catalog = ["publish_content", "douyin_cli_status", "douyin_cli_video_list", "bony_call_tool"]
+    assert visible_tool_names(catalog, allowed) == [
+        "publish_content",
+        "douyin_cli_status",
+        "douyin_cli_video_list",
+    ]
+    assert tool_call_allowed("douyin_cli_status", allowed)
+    assert tool_call_allowed("douyin_cli_video_list", allowed)
+    assert not tool_call_allowed("bony_call_tool", allowed)
+
+
+def test_meta_tools_never_join_an_agent_allowlist(monkeypatch, tmp_path):
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh-home"))
+    from core.dsh_runtime import publish_tool_allowlist, write_mcp_patch
+    from services.bony_tools_mcp_server import tool_call_allowed, visible_tool_names
+
+    token = publish_tool_allowlist(
+        ["generate_image", "bony_call_tool", "bony_list_tools"]
+    )
+    allowed = {
+        line.strip()
+        for line in (tmp_path / "dsh-home" / "tool-allow" / f"{token}.txt").read_text().splitlines()
+        if line.strip()
+    }
+    assert allowed == {"generate_image"}
+    catalog = ["generate_image", "bony_call_tool", "bony_list_tools", "search_web"]
+    assert visible_tool_names(catalog, allowed) == ["generate_image"]
+    assert visible_tool_names(catalog, None) == ["generate_image", "search_web"]
+    assert not tool_call_allowed("bony_call_tool", allowed | {"bony_call_tool"})
+    assert not tool_call_allowed("bony_call_tool", None)
+    patch = write_mcp_patch(token).read_text(encoding="utf-8")
+    assert f"allow={token}" in patch
 
 
 def test_mcp_allowlist_hides_other_agent_tools(monkeypatch, tmp_path):
@@ -608,6 +893,142 @@ def test_completion_stream_yields_before_turn_finishes(monkeypatch):
     assert phase["at"] == "done"
 
 
+def test_tool_result_keeps_media_text_and_call_name():
+    from types import SimpleNamespace
+
+    from core.dsh_runtime import ToolEventTracker
+
+    tracker = ToolEventTracker()
+    call = SimpleNamespace(
+        method="session.event",
+        payload={
+            "event": {
+                "type": "tool/call",
+                "data": {
+                    "turn": 1,
+                    "step": 1,
+                    "callId": "c1",
+                    "name": "generate_image",
+                    "arguments": '{"prompt":"poster"}',
+                },
+            }
+        },
+    )
+    result = SimpleNamespace(
+        method="session.event",
+        payload={
+            "event": {
+                "type": "tool/result",
+                "data": {
+                    "turn": 1,
+                    "step": 1,
+                    "message": {
+                        "role": "tool",
+                        "toolCallId": "c1",
+                        "content": [
+                            {"type": "reasoning", "text": "hidden"},
+                            {"type": "text", "text": "saved storage/outputs/poster.png"},
+                        ],
+                        "source": {"kind": "tool", "callId": "c1"},
+                    },
+                },
+            }
+        },
+    )
+    assert tracker.feed(call) == [
+        {
+            "type": "tool",
+            "phase": "call",
+            "tool": "generate_image",
+            "content": '{"prompt":"poster"}',
+            "call_id": "c1",
+        }
+    ]
+    assert tracker.feed(result) == [
+        {
+            "type": "tool",
+            "phase": "result",
+            "tool": "generate_image",
+            "content": "saved storage/outputs/poster.png",
+            "call_id": "c1",
+        }
+    ]
+
+
+def test_media_agent_stream_emits_tool_result_before_turn_finishes(monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    release = threading.Event()
+    phase = {"at": "start"}
+    seen: dict = {}
+
+    def _event(event_type: str, data: dict):
+        return SimpleNamespace(
+            method="session.event",
+            payload={"event": {"type": event_type, "data": data}},
+        )
+
+    async def fake_turn(prompt, **kwargs):
+        seen["tools"] = list(kwargs.get("tool_names") or [])
+        on_notification = kwargs["on_notification"]
+        phase["at"] = "waiting"
+        on_notification(
+            _event(
+                "tool/call",
+                {"callId": "c1", "name": "generate_image", "arguments": '{"prompt":"poster"}'},
+            )
+        )
+        on_notification(
+            _event(
+                "tool/result",
+                {
+                    "message": {
+                        "role": "tool",
+                        "toolCallId": "c1",
+                        "content": [{"type": "text", "text": "saved storage/outputs/poster.png"}],
+                        "source": {"kind": "tool", "callId": "c1"},
+                    }
+                },
+            )
+        )
+        await asyncio.to_thread(release.wait, 2)
+        phase["at"] = "done"
+        return SimpleNamespace(final_response="海报好了", finish_reason="stop")
+
+    monkeypatch.setattr("core.dsh_runtime.arun_agent_turn", fake_turn)
+
+    class _Tool:
+        name = "generate_image"
+
+    from core.augmented_llm import stream_dsh_agent_events
+
+    async def _run():
+        events = []
+        async for event in stream_dsh_agent_events(
+            system_prompt="You generate images.",
+            user_text="画一张海报",
+            agent_id="media_agent",
+            tools=[_Tool()],
+        ):
+            events.append(event)
+            if event.get("type") == "tool" and event.get("phase") == "result":
+                assert phase["at"] == "waiting"
+                release.set()
+            if event.get("type") == "final":
+                break
+        return events
+
+    events = asyncio.run(_run())
+    assert seen["tools"] == ["generate_image"]
+    result = next(event for event in events if event.get("phase") == "result")
+    assert result["tool"] == "generate_image"
+    assert "poster.png" in result["content"]
+    assert phase["at"] == "done"
+    assert events[-1]["type"] == "final"
+
+
 def test_independent_tool_handlers_overlap():
     import asyncio
     import threading
@@ -641,7 +1062,7 @@ def test_independent_tool_handlers_overlap():
 
 
 def test_session_query_params_are_session_id_and_content_blocks_only():
-    """Runtime 0.2.2 rejects every session/query field except these two."""
+    """session/query sends only sessionId and contentBlocks, never timeZone."""
     from deepseek_harness.client import HarnessClient
 
     captured: dict = {}
@@ -775,3 +1196,220 @@ def test_routing_judgment_uses_dsh_sdk_minimal_not_chatopenai(monkeypatch):
     assert any("只需回复 Agent ID" in text for text in texts)
     assert any("只输出 JSON" in text for text in texts)
     assert all("time_zone" not in item["run_kwargs"] for item in opened if "run_kwargs" in item)
+
+
+def test_rate_limit_names_freellm_and_does_not_switch_to_empty_key(monkeypatch):
+    from core.llm_provider import (
+        access_failure_from_result,
+        reset_provider_switch_state,
+        try_one_provider_switch,
+        usable_fallback_provider,
+    )
+
+    reset_provider_switch_state()
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    monkeypatch.setattr("core.llm_provider.get_api_key", lambda pid=None: None)
+    assert usable_fallback_provider("freellm") is None
+
+    class _Result:
+        final_response = ""
+        finish_reason = "error"
+        events = [{"message": "HTTP 429 rate limit"}]
+
+    err = access_failure_from_result(_Result())
+    assert err is not None
+    assert err.status_code == 429
+    text = str(err)
+    assert "freellm" in text
+    assert "qwen3.8-27b" in text
+    assert "FREELLM" not in text or "API_KEY" not in text
+    assert try_one_provider_switch(err) is None
+    reset_provider_switch_state()
+
+
+def test_missing_freellm_key_names_env(monkeypatch):
+    from core.llm_provider import LLMAccessError, ensure_chat_credentials, usable_fallback_provider
+
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setattr("core.llm_provider.get_api_key", lambda pid=None: None)
+    assert usable_fallback_provider("freellm") is None
+    with pytest.raises(LLMAccessError, match="FREELLM_API_KEY") as exc_info:
+        ensure_chat_credentials("freellm")
+    assert "freellm" in str(exc_info.value).lower()
+    assert "sk-" not in str(exc_info.value)
+
+
+def test_freellm_cooldown_names_model(monkeypatch, tmp_path):
+    import sqlite3
+    import time
+
+    from core.llm_provider import LLMAccessError, ensure_chat_credentials
+
+    db = tmp_path / "freeapi.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE rate_limit_cooldowns (platform TEXT, model_id TEXT, expires_at_ms INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO rate_limit_cooldowns VALUES (?, ?, ?)",
+        ("router", "qwen3.8-27b", int(time.time() * 1000) + 60_000),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr("core.llm_provider.freellm_cooldown_db_path", lambda: db)
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    monkeypatch.setattr(
+        "core.llm_provider.get_api_key",
+        lambda pid=None: "freellm-test-key-123456",
+    )
+    with pytest.raises(LLMAccessError, match="正在冷却") as exc_info:
+        ensure_chat_credentials("freellm")
+    message = str(exc_info.value)
+    assert "freellm" in message
+    assert "qwen3.8-27b" in message
+    assert "freellm-test-key" not in message
+
+
+def test_freellm_cooldown_switches_to_another_freellm_model(monkeypatch, tmp_path):
+    import sqlite3
+    import time
+
+    from core.llm_provider import get_current_model, get_provider_id, prepare_chat_provider
+
+    db = tmp_path / "freeapi.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE rate_limit_cooldowns (platform TEXT, model_id TEXT, expires_at_ms INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO rate_limit_cooldowns VALUES (?, ?, ?)",
+        ("router", "qwen3.8-27b", int(time.time() * 1000) + 60_000),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr("core.llm_provider.freellm_cooldown_db_path", lambda: db)
+    monkeypatch.setattr("core.dsh_runtime.shutdown_dsh_runtime", lambda: None)
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    monkeypatch.setattr(
+        "core.llm_provider.get_api_key",
+        lambda pid=None: "freellm-test-key-123456",
+    )
+    notice = prepare_chat_provider()
+    assert notice is not None
+    assert "qwen3.8-27b" in notice
+    assert "同供应商模型" in notice
+    assert get_provider_id() == "freellm"
+    switched = get_current_model()
+    assert switched != "qwen3.8-27b"
+    assert switched.lower().startswith("qwen")
+    assert switched.lower() not in {"auto", "fusion", "kilo-auto", "free-router"}
+    assert not switched.lower().startswith("claude-")
+    assert "freellm-test-key" not in notice
+
+
+def test_one_switch_when_another_provider_already_has_a_key(monkeypatch):
+    from core.llm_provider import (
+        LLMAccessError,
+        PROVIDERS,
+        format_switch_notice,
+        get_current_model,
+        get_provider_id,
+        reset_provider_switch_state,
+        try_one_provider_switch,
+    )
+
+    reset_provider_switch_state()
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "qwen3.8-27b")
+    keys = {
+        "freellm": "freellm-test-key-123456",
+        "deepseek": "deepseek-test-key-123456",
+    }
+
+    def _key(pid=None):
+        from core.llm_provider import _normalize_provider_id, get_provider_id as current
+
+        resolved = _normalize_provider_id(pid or current())
+        return keys.get(resolved)
+
+    monkeypatch.setattr("core.llm_provider.get_api_key", _key)
+    monkeypatch.setattr("core.dsh_runtime.shutdown_dsh_runtime", lambda: None)
+    reason = LLMAccessError(429, "FreeLLMAPI（freellm）的模型 qwen3.8-27b 正在冷却，已停止调用。")
+    try:
+        target = try_one_provider_switch(reason)
+        assert target == "deepseek"
+        assert get_provider_id() == "deepseek"
+        assert get_current_model() == PROVIDERS["deepseek"].default_model
+        notice = format_switch_notice(reason, target)
+        assert "deepseek" in notice
+        assert "正在冷却" in notice
+        assert "freellm-test-key" not in notice
+        assert "deepseek-test-key" not in notice
+        assert try_one_provider_switch(reason) is None
+    finally:
+        reset_provider_switch_state()
+
+
+def test_model_not_found_stays_503_and_does_not_switch(monkeypatch):
+    from core.llm_provider import (
+        LLMAccessError,
+        access_failure_from_result,
+        explain_provider_failure,
+        get_provider_id,
+        recover_from_access_error,
+        reset_provider_switch_state,
+        try_one_provider_switch,
+    )
+
+    reset_provider_switch_state()
+    monkeypatch.setenv("LLM_PROVIDER", "freellm")
+    monkeypatch.setenv("LLM_MODEL", "auto")
+    keys = {
+        "freellm": "freellm-test-key-123456",
+        "zhipu": "zhipu-test-key-123456",
+        "openrouter": "",
+    }
+
+    def _key(pid=None):
+        from core.llm_provider import _normalize_provider_id, get_provider_id as current
+
+        return keys.get(_normalize_provider_id(pid or current()))
+
+    monkeypatch.setattr("core.llm_provider.get_api_key", _key)
+    monkeypatch.setattr("core.dsh_runtime.shutdown_dsh_runtime", lambda: None)
+
+    class _Result:
+        final_response = ""
+        finish_reason = "error"
+        events = [{"error": {"code": "model_not_found", "message": "HTTP 503 model_not_found"}}]
+
+    try:
+        err = access_failure_from_result(_Result())
+        assert isinstance(err, LLMAccessError)
+        assert err.status_code == 503
+        text = str(err)
+        assert "freellm" in text
+        assert "auto" in text
+        assert "model_not_found" in text
+        assert "429" not in text
+        assert "zhipu-test-key" not in text
+        assert recover_from_access_error(err) is None
+        assert try_one_provider_switch(err) is None
+        assert get_provider_id() == "freellm"
+
+        wrapped = explain_provider_failure(RuntimeError("HTTP 429 rate limit but also model_not_found"))
+        assert wrapped is not None
+        assert wrapped.status_code == 503
+        denied = explain_provider_failure(RuntimeError("HTTP 401 unauthorized"))
+        assert denied is not None
+        assert denied.status_code == 401
+        assert "freellm" in str(denied)
+        assert recover_from_access_error(denied) is None
+        assert get_provider_id() == "freellm"
+    finally:
+        reset_provider_switch_state()

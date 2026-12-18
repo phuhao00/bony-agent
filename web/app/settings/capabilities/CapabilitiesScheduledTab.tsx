@@ -205,13 +205,9 @@ function JobEditorModal(props: {
   }, [open, initialJob]);
 
   const modelChoices = useMemo(() => {
-    if (!providerCfg) return [];
-    const pid =
-      form.provider_id.trim() ||
-      providerCfg.current?.id ||
-      providerCfg.available[0]?.id;
-    const p = providerCfg.available.find((x) => x.id === pid);
-    return p?.models || [];
+    if (!providerCfg || form.provider_id.trim() !== "deepseek") return [];
+    const deepseek = providerCfg.available.find((x) => x.id === "deepseek");
+    return deepseek?.models || [];
   }, [form.provider_id, providerCfg]);
 
   if (!open) return null;
@@ -488,25 +484,22 @@ function JobEditorModal(props: {
                     LLM 供应商覆盖
                   </label>
                   <select
-                    value={form.provider_id}
+                    value={form.provider_id === "deepseek" ? form.provider_id : ""}
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
                         provider_id: e.target.value,
                         model:
-                          providerCfg?.available.find(
-                            (x) => x.id === e.target.value,
-                          )?.default_model || "",
+                          e.target.value === "deepseek"
+                            ? providerCfg?.available.find((x) => x.id === "deepseek")
+                                ?.models?.[0] || ""
+                            : "",
                       }))
                     }
-                    className="mt-1 w-full rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-2 py-2 text-[12px]"
+                    className="mt-1 w-full rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-2 py-2 text-[12px] text-[color:var(--foreground)]"
                   >
-                    <option value="">沿用 System 页的当前配置</option>
-                    {(providerCfg?.available || []).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name || p.id}
-                      </option>
-                    ))}
+                    <option value="">沿用当前对话模型</option>
+                    <option value="deepseek">DeepSeek</option>
                   </select>
                 </div>
                 <div>
@@ -515,7 +508,7 @@ function JobEditorModal(props: {
                   </label>
                   <select
                     value={
-                      form.provider_id.trim()
+                      form.provider_id === "deepseek" && modelChoices.includes(form.model)
                         ? form.model
                         : "__default__"
                     }
@@ -525,19 +518,19 @@ function JobEditorModal(props: {
                         model: e.target.value === "__default__" ? "" : e.target.value,
                       }))
                     }
-                    disabled={!form.provider_id.trim()}
-                    className="mt-1 w-full rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-2 py-2 text-[12px] disabled:opacity-50"
+                    disabled={form.provider_id !== "deepseek"}
+                    className="mt-1 w-full rounded-lg border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-2 py-2 text-[12px] text-[color:var(--foreground)] disabled:opacity-50"
                   >
                     <option value="__default__">默认模型</option>
-                    {(form.provider_id.trim() ? modelChoices : []).map((m) => (
+                    {(form.provider_id === "deepseek" ? modelChoices : []).map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
                     ))}
                   </select>
-                  {!form.provider_id.trim() ? (
+                  {form.provider_id !== "deepseek" ? (
                     <p className="mt-1 text-[10px] text-[color:var(--label-secondary)]">
-                      请先选择供应商，或沿用系统默认。
+                      未指定时沿用主对话当前模型。
                     </p>
                   ) : null}
                 </div>
@@ -912,13 +905,13 @@ export default function CapabilitiesScheduledTab() {
                 : null;
 
             const ac = job.agent_config || {};
+            const providerId = typeof ac.provider_id === "string" ? ac.provider_id : "";
+            const modelId = providerId === "deepseek" && typeof ac.model === "string" ? ac.model : "";
             const modelHint =
-              ct === "agent" &&
-              ((ac.provider_id && String(ac.provider_id)) ||
-                (ac.model && String(ac.model))) ? (
+              ct === "agent" && providerId === "deepseek" ? (
                 <span className="rounded-md bg-[var(--nav-active-fill)] px-1.5 py-0.5 font-mono text-[10px]">
-                  {ac.provider_id ? `${ac.provider_id}` : "sys"}
-                  {ac.model ? ` · ${ac.model}` : ""}
+                  deepseek
+                  {modelId ? ` · ${modelId}` : ""}
                 </span>
               ) : null;
 

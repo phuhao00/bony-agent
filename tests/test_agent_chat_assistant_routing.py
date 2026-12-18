@@ -76,6 +76,41 @@ def test_weather_utterance_routes_to_creative_agent():
     assert result.agent_id == "creative_agent"
 
 
+def test_main_utterances_stay_on_media_agents():
+    """Local keyword score only. These three must not call a model or a removed agent."""
+    from agents.router import IntentRouter
+
+    removed = {
+        "product_manager_agent",
+        "legal_agent",
+        "game_art_agent",
+        "game_design_agent",
+        "desktop_operator_agent",
+        "system_assistant",
+        "programmer_agent",
+        "code_analyst_agent",
+        "ad_campaign_agent",
+        "business_partnership_agent",
+        "procurement_agent",
+    }
+    expected = {
+        "今天天气怎么样": "creative_agent",
+        "帮我画一张海报": "media_agent",
+        "写一条短视频脚本": "script_writer_agent",
+        "帮我做一期播客策划": "podcast_agent",
+        "生成一首 BGM": "music_agent",
+        "写一个甜宠短剧": "short_drama_agent",
+        "把这张图做高清增强": "image_hd_agent",
+        "把这张图超分到 4K": "image_sr_agent",
+    }
+    router = IntentRouter()
+    for text, agent_id in expected.items():
+        result = router._keyword_route(text)
+        assert result is not None, text
+        assert result.agent_id == agent_id, (text, result)
+        assert result.agent_id not in removed
+
+
 def test_image_edit_request_routes_to_image_edit_agent():
     req = ChatRequest(input="帮我把这张图片右下角水印去掉，并保持背景自然")
     route = select_graph(req)

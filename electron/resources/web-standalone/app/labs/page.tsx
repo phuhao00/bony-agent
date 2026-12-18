@@ -6,45 +6,22 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 type LabTool = { toolKey: string; href: string; emoji: string; logo?: string };
-type LabGroup = { id: "assistants" | "automation" | "dev" | "experimental"; tools: LabTool[] };
+type LabGroup = { id: "automation" | "experimental"; tools: LabTool[] };
 
 type GroupId = LabGroup["id"];
 
 const LABS_GROUPS: LabGroup[] = [
   {
-    id: "assistants",
-    tools: [
-      { toolKey: "customerService" as const, href: "/customer-service", emoji: "💬" },
-      { toolKey: "productManager" as const, href: "/product-manager", emoji: "💡" },
-      { toolKey: "legalAdvisor" as const, href: "/legal-advisor", emoji: "⚖️" },
-      { toolKey: "adCampaign" as const, href: "/ad-campaign", emoji: "📣" },
-      { toolKey: "businessPartnership" as const, href: "/business-partnership", emoji: "🤝" },
-      { toolKey: "procurementAssistant" as const, href: "/procurement-assistant", emoji: "🛒" },
-      { toolKey: "gameArt" as const, href: "/game-art", emoji: "🎨" },
-      { toolKey: "gameDesign" as const, href: "/game-design", emoji: "🎮" },
-    ],
-  },
-  {
     id: "automation",
     tools: [
       { toolKey: "computerUse" as const, href: "/computer-use", emoji: "🖱️" },
-      { toolKey: "systemAssistant" as const, href: "/system-assistant", emoji: "🛠️" },
-      { toolKey: "desktopOperator" as const, href: "/desktop-operator", emoji: "🖥️" },
-    ],
-  },
-  {
-    id: "dev",
-    tools: [
-      { toolKey: "programmer" as const, href: "/programmer", emoji: "👨‍💻" },
-      { toolKey: "claudeCode" as const, href: "/claude-code", emoji: "⌨️", logo: "/logos/claude.svg" },
     ],
   },
   {
     id: "experimental",
     tools: [
-      { toolKey: "openClaw" as const, href: "/openclaw", emoji: "🦞", logo: "/logos/openclaw.svg" },
-      { toolKey: "hermes" as const, href: "/hermes-agent", emoji: "☤", logo: "/logos/hermes.svg" },
       { toolKey: "larkCli" as const, href: "/lark-cli", emoji: "🧪", logo: "/logos/lark.svg" },
+      { toolKey: "openWiki" as const, href: "/openwiki", emoji: "📚" },
     ],
   },
 ];

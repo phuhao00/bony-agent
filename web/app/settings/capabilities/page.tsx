@@ -14,6 +14,7 @@ interface ProviderInfo {
   name: string;
   default_model: string;
   models: string[];
+  unavailable_models?: { id: string; note?: string }[];
   env_var: string;
   has_key: boolean;
   api_key_value?: string;
@@ -57,7 +58,7 @@ const PROVIDER_META: Record<
     icon: "🔮",
     color: "from-purple-500 to-violet-600",
     site: "https://platform.deepseek.com/",
-    desc: "deepseek-flash · deepseek-v4-pro · DEEPSEEK_API_KEY",
+    desc: "官方 deepseek-flash / deepseek-v4-pro；自建网关只用分组里的文本模型 · DEEPSEEK_API_KEY",
   },
   bytedance: {
     icon: "🔥",
@@ -476,8 +477,11 @@ export default function SettingsPage() {
   };
 
   // 获取当前选中供应商的可选模型列表
-  const currentProviderModels =
-    config?.available.find((p) => p.id === selectedProvider)?.models || [];
+  const selectedProviderInfo = config?.available.find(
+    (p) => p.id === selectedProvider,
+  );
+  const currentProviderModels = selectedProviderInfo?.models || [];
+  const unavailableProviderModels = selectedProviderInfo?.unavailable_models || [];
 
   return (
     <div className="page-canvas h-full overflow-y-auto">
@@ -597,6 +601,16 @@ export default function SettingsPage() {
               </div>
             ) : (
               <>
+                <div className="card-surface mb-6 rounded-2xl p-5">
+                  <h2 className="text-sm font-semibold text-[color:var(--foreground)]">
+                    对话模型
+                  </h2>
+                  <p className="mt-2 text-[13px] leading-relaxed text-[color:var(--label-secondary)]">
+                    在主对话输入区选择。目前只开放 DeepSeek，这里不再切换供应商。
+                  </p>
+                </div>
+                {false && config ? (
+                  <>
                 {/* 常用：一键选中供应商（仍须填 Key 后点保存） */}
                 {config && (
                   <div className="card-surface mb-6 rounded-2xl p-4">
@@ -859,6 +873,20 @@ export default function SettingsPage() {
                           </button>
                         );
                       })}
+                      {unavailableProviderModels.map((item) => (
+                        <div
+                          key={item.id}
+                          aria-disabled="true"
+                          className="rounded-xl border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] px-4 py-3 text-left opacity-80"
+                        >
+                          <code className="font-mono text-xs text-[color:var(--foreground)]">
+                            {item.id}
+                          </code>
+                          <span className="mt-1 block text-[10px] text-[color:var(--label-secondary)]">
+                            {item.note || "当前 base URL 不可用"}
+                          </span>
+                        </div>
+                      ))}
                     </div>
 
                     {/* 当前选择摘要 */}
@@ -1014,21 +1042,12 @@ export default function SettingsPage() {
                     })}
                   </div>
                 </div>
+                  </>
+                ) : null}
 
-                {/* Media Model Selection */}
-                <div className="mb-8">
-                  <h2 className="mb-4 text-lg font-semibold text-[color:var(--foreground)]">
-                    🎬 多媒体模型选择
-                  </h2>
-                  <MediaModelSelector
-                    showToast={(type: "success" | "error", message: string) => {
-                      setToast({ type, message });
-                      setTimeout(() => setToast(null), 3000);
-                    }}
-                  />
-                </div>
+                {/* 图片/视频仍用已保存配置，设置页不再铺供应商列表。 */}
 
-                {/* Save button */}
+                {false && (
                 <div className="flex justify-end gap-3 pb-8">
                   <button
                     onClick={() => {
@@ -1055,6 +1074,7 @@ export default function SettingsPage() {
                     )}
                   </button>
                 </div>
+                )}
               </>
             )}
           </>

@@ -1,0 +1,70 @@
+{
+  "generate_image": {
+    "call": "chat.toolActivity.generateImage",
+    "result": "chat.toolActivity.generateImageDone"
+  },
+  "edit_image": {
+    "call": "chat.toolActivity.editImage",
+    "result": "chat.toolActivity.editImageDone"
+  },
+  "generate_video": {
+    "call": "chat.toolActivity.generateVideo",
+    "result": "chat.toolActivity.generateVideoDone"
+  },
+  "generate_video_from_image": {
+    "call": "chat.toolActivity.generateVideo",
+    "result": "chat.toolActivity.generateVideoDone"
+  },
+  "generate_copywriting": {
+    "call": "chat.toolActivity.copywriting",
+    "result": "chat.toolActivity.copywritingDone"
+  },
+  "optimize_copywriting": {
+    "call": "chat.toolActivity.copywriting",
+    "result": "chat.toolActivity.copywritingDone"
+  },
+  "analyze_copywriting": {
+    "call": "chat.toolActivity.copywriting",
+    "result": "chat.toolActivity.copywritingDone"
+  },
+  "generate_titles": {
+    "call": "chat.toolActivity.copywriting",
+    "result": "chat.toolActivity.copywritingDone"
+  },
+  "rewrite_content": {
+    "call": "chat.toolActivity.copywriting",
+    "result": "chat.toolActivity.copywritingDone"
+  },
+  "generate_script": {
+    "call": "chat.toolActivity.script",
+    "result": "chat.toolActivity.scriptDone"
+  },
+  "generate_script_variants": {
+    "call": "chat.toolActivity.script",
+    "result": "chat.toolActivity.scriptDone"
+  },
+  "check_content": {
+    "call": "chat.toolActivity.review",
+    "result": "chat.toolActivity.reviewDone"
+  },
+  "remix_videos": {
+    "call": "chat.toolActivity.remix",
+    "result": "chat.toolActivity.remixDone"
+  },
+  "douyin_cli_status": {
+    "call": "chat.toolActivity.douyinStatus",
+    "result": "chat.toolActivity.douyinStatusDone"
+  },
+  "douyin_cli_video_list": {
+    "call": "chat.toolActivity.douyinVideos",
+    "result": "chat.toolActivity.douyinVideosDone"
+  },
+  "search_knowledge_base": {
+    "call": "chat.toolActivity.knowledge",
+    "result": "chat.toolActivity.knowledgeDone"
+  },
+  "search_web": {
+    "call": "chat.toolActivity.web",
+    "result": "chat.toolActivity.webDone"
+  }
+}

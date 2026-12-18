@@ -82,13 +82,18 @@ def allow_names_from_request(request: Any) -> Optional[Set[str]]:
     return allow_names_from_token(token)
 
 
+_MCP_META_TOOLS = frozenset({"bony_call_tool", "bony_list_tools"})
+
+
 def visible_tool_names(names: Iterable[str], allowed: Optional[Set[str]]) -> List[str]:
     if allowed is None:
-        return list(names)
-    return [name for name in names if name in allowed]
+        return [name for name in names if name not in _MCP_META_TOOLS]
+    return [name for name in names if name in allowed and name not in _MCP_META_TOOLS]
 
 
 def tool_call_allowed(name: str, allowed: Optional[Set[str]]) -> bool:
+    if name in _MCP_META_TOOLS:
+        return False
     return allowed is None or name in allowed
 
 
@@ -166,6 +171,7 @@ _TOOL_MODULES = [
     "tools.image_layer_split_tools",
     "tools.opencut_tools",
     "tools.reach_tools",
+    "tools.douyin_cli_tools",
 ]
 
 
@@ -409,7 +415,7 @@ def bony_call_tool(name: str, arguments_json: str = "{}") -> str:
                 tool_obj = val
                 break
     if tool_obj is None:
-        return f"ERROR: unknown tool {name!r}. Call bony_list_tools first."
+        return f"ERROR: unknown tool {name!r}. Stop and tell the user this tool is unavailable."
     try:
         args = json.loads(arguments_json or "{}")
         if not isinstance(args, dict):

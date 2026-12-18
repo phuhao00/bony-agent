@@ -16,20 +16,17 @@ import {
     ChevronDown,
     ChevronUp,
     Fingerprint,
-    FlaskConical,
-    FolderOpen,
-    GitBranch,
-    LayoutDashboard,
-    MessageSquare,
-    Monitor,
-    PanelLeft,
-    PanelRight,
-    Search,
-    Settings as SettingsGear,
-    SlidersHorizontal,
-    Sparkles,
-    Users,
-    Wrench,
+  FolderOpen,
+  Globe,
+  MessageSquare,
+  Monitor,
+  PanelLeft,
+  PanelRight,
+  Search,
+  Settings as SettingsGear,
+  SlidersHorizontal,
+  Users,
+  Wrench,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -109,54 +106,6 @@ const NAV_GROUPS: NavGroup[] = [
     Icon: MessageSquare,
     href: "/",
   },
-  {
-    id: "companion",
-    nameKey: "nav.companion",
-    Icon: Sparkles,
-    href: "/companion",
-  },
-  {
-    id: "workbench",
-    nameKey: "nav.workbench",
-    Icon: LayoutDashboard,
-    href: "/workbench",
-    ownedPaths: [
-      "/create",
-      "/create/podcast",
-      "/media",
-      "/media/short-drama",
-      "/media/music",
-      "/pipeline",
-      "/scheduler",
-      "/platforms",
-      "/financial-news",
-      "/ai-news",
-      "/trending",
-      "/knowledge",
-      "/moderation",
-      "/history",
-    ],
-  },
-  {
-    id: "labs",
-    nameKey: "nav.labs",
-    Icon: FlaskConical,
-    href: "/labs",
-    ownedPaths: [
-      "/customer-service",
-      "/computer-use",
-      "/lark-cli",
-      "/openwiki",
-      "/meal",
-    ],
-  },
-  {
-    id: "workflows",
-    nameKey: "nav.workflows",
-    Icon: GitBranch,
-    href: "/workflows",
-    ownedPaths: ["/workflows"],
-  },
 ];
 
 // ── Settings items ─────────────────────────────────────
@@ -191,7 +140,13 @@ const SETTINGS_ADMIN: {
 ];
 
 // ── Component ──────────────────────────────────────────
-export default function Sidebar() {
+export default function Sidebar({
+  mobileOpen = false,
+  onMobileOpenChange,
+}: {
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
+}) {
   const pathname = usePathname();
   const { user, logout, isAdmin } = useAuth();
   const { t } = useTranslation();
@@ -325,10 +280,18 @@ export default function Sidebar() {
 
   return (
     <>
+      {mobileOpen ? (
+        <button
+          type="button"
+          className="fixed inset-0 z-40 bg-black/30 md:hidden"
+          aria-label={t("common.collapseSidebar")}
+          onClick={() => onMobileOpenChange?.(false)}
+        />
+      ) : null}
       <aside
-        className={`chrome-rail relative flex h-screen shrink-0 flex-col overflow-x-visible transition-[width] duration-200 ease-out motion-reduce:transition-none ${
-          navCollapsed ? "w-[3.625rem]" : "w-56"
-        }`}
+        className={`chrome-rail relative flex h-screen shrink-0 flex-col overflow-x-visible transition-[width] duration-200 ease-out motion-reduce:transition-none max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-56 ${
+          mobileOpen ? "max-md:flex" : "max-md:hidden"
+        } ${navCollapsed ? "md:w-[3.625rem]" : "md:w-56"}`}
       >
         {/* 顶栏：与主区顶栏同为 chrome-bar，不收起态「卡片」装饰，避免与内容区顶栏割裂 */}
         <header
@@ -355,7 +318,13 @@ export default function Sidebar() {
             <button
               type="button"
               id="sidebar-nav-toggle"
-              onClick={() => setNavCollapsed((c) => !c)}
+              onClick={() => {
+                if (window.matchMedia("(max-width: 767px)").matches) {
+                  onMobileOpenChange?.(false);
+                  return;
+                }
+                setNavCollapsed((c) => !c);
+              }}
               aria-expanded={!navCollapsed}
               aria-controls="sidebar-nav-panel"
               aria-label={
@@ -516,10 +485,13 @@ export default function Sidebar() {
               </ul>
 
               {/* Recents */}
-              {!navCollapsed && recents.length > 0 && (
+              {!navCollapsed && recents.some((r) => {
+                const path = r.href.split("?")[0] ?? "";
+                return path === "/" || path.startsWith("/settings") || path.startsWith("/platforms");
+              }) && (
                 <div className="mt-5">
                   <div className="mb-1.5 flex items-center justify-between px-1">
-                    <span className="text-[10px] font-semibold uppercase tracking-widest text-gray-400">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[color:var(--label-secondary)]">
                       {t("nav.recent")}
                     </span>
                     <div className="flex items-center gap-0.5">
@@ -543,7 +515,10 @@ export default function Sidebar() {
                     </div>
                   </div>
                   <ul className="space-y-0.5">
-                    {recents.map((r) => (
+                    {recents.filter((r) => {
+                      const path = r.href.split("?")[0] ?? "";
+                      return path === "/" || path.startsWith("/settings") || path.startsWith("/platforms");
+                    }).map((r) => (
                       <li key={r.href}>
                         <Link
                           href={r.href}
@@ -564,8 +539,22 @@ export default function Sidebar() {
               {/* Spacer */}
               <div className="flex-1" />
 
-              {/* Settings */}
+              {/* Settings and platform status stay secondary. */}
               <div className="mt-3 border-t border-[color:var(--separator-subtle)] pt-3">
+                <Link
+                  href="/platforms"
+                  title={t("nav.pageTitles.platforms")}
+                  className={`mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[12px] text-[color:var(--label-secondary)] transition-colors hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)] ${
+                    pathname?.startsWith("/platforms")
+                      ? "bg-[var(--nav-active-fill)] text-[color:var(--foreground)]"
+                      : ""
+                  } ${navCollapsed ? "justify-center" : ""}`}
+                >
+                  <Globe className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                  {!navCollapsed && (
+                    <span className="truncate">{t("nav.pageTitles.platforms")}</span>
+                  )}
+                </Link>
                 {navCollapsed ? (
                   <Link
                     href="/settings/capabilities"

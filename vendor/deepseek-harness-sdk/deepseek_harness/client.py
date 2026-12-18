@@ -249,9 +249,9 @@ class HarnessClient:
     ) -> str | CommandExecution:
         """Return a validated prompt receipt or command result for high-level run callers.
 
-        Runtime 0.2.2 accepts exactly two params: a non-empty ``sessionId`` and a
-        non-empty ``contentBlocks`` array. ``time_zone`` stays in the signature for
-        callers, but it is not sent — any other field is rejected before the turn.
+        Runtime 0.3.0 accepts an optional ``timeZone``, but this checkout never
+        sends it. ``session/query`` gets only a non-empty ``sessionId`` and a
+        non-empty ``contentBlocks`` array.
         """
         del time_zone
         if not isinstance(session_id, str) or not session_id:

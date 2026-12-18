@@ -8,9 +8,10 @@ Emergency fallback: ``AI_RUNTIME=legacy`` restores the previous ReAct path.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import queue
 import time
-from typing import Any, Iterable, List, Optional
+from typing import Any, AsyncIterator, Iterable, List, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
@@ -26,6 +27,13 @@ from tools.skill_tools import skill_index_prompt_block, skill_view, skills_list
 from utils.logger import setup_logger
 
 logger = setup_logger("augmented_llm")
+
+# LangGraph nodes block until they return. This sink lets the SSE reader
+# yield Harness tool and token events while that node is still running.
+_LIVE_SINK: contextvars.ContextVar[Optional[queue.Queue]] = contextvars.ContextVar(
+    "dsh_live_event_sink",
+    default=None,
+)
 
 
 _LONG_RUNNING_AGENT_IDS = frozenset({
@@ -137,15 +145,17 @@ def resolve_tools_from_preferences(
 
 
 def _append_tool_allowlist(system_prompt: str, tools: Optional[Iterable[Any]]) -> tuple[str, int]:
-    """Keep each agent's own tool set on the shared MCP bridge."""
+    """Tell the model the public MCP names. Raw names are not registered."""
+    from core.dsh_runtime import mcp_public_tool_name
+
     names: list[str] = []
     seen = set()
     for tool in tools or []:
-        name = _tool_name(tool)
-        if not name or name in seen:
+        public = mcp_public_tool_name(_tool_name(tool))
+        if not public or public in seen:
             continue
-        seen.add(name)
-        names.append(name)
+        seen.add(public)
+        names.append(public)
     if not names:
         return system_prompt, 0
     listing = ", ".join(names)
@@ -153,7 +163,10 @@ def _append_tool_allowlist(system_prompt: str, tools: Optional[Iterable[Any]]) -
         f"{system_prompt.rstrip()}\n\n"
         "[Allowed tools]\n"
         f"{listing}\n"
-        "Call only tools from this list. Keep the role and instructions above."
+        "Call only these exact names. A raw name such as generate_image is not registered. "
+        "If a call returns unknown tool, HTTP 401, 身份验证失败, or 密钥未配置, stop immediately. "
+        "Show that error once. Do not describe an image or video instead, do not retry the same call, "
+        "and do not search the repository."
     )
     return prompt, len(names)
 
@@ -183,7 +196,11 @@ def _messages_to_user_text(messages: list) -> str:
 
 
 def _notification_to_sse_events(notification: Any, agent_id: Optional[str] = None) -> list[dict]:
-    """Map DSH session notifications to bony SSE-ish dicts."""
+    """Map DSH status notifications to bony SSE dicts.
+
+    Tool call and result frames are owned by ``ToolEventTracker``, which reads
+    the harness ``callId`` / ``message.content`` shape.
+    """
     events: list[dict] = []
     try:
         method = getattr(notification, "method", None) or (
@@ -194,23 +211,7 @@ def _notification_to_sse_events(notification: Any, agent_id: Optional[str] = Non
         )
         if not isinstance(payload, dict):
             return events
-        if method == "session.event":
-            event = payload.get("event")
-            if not isinstance(event, dict):
-                return events
-            etype = event.get("type")
-            data = event.get("data") if isinstance(event.get("data"), dict) else {}
-            if etype in {"tool/call", "tool/result"}:
-                events.append(
-                    {
-                        "type": "tool",
-                        "phase": "call" if etype == "tool/call" else "result",
-                        "tool": data.get("name") or data.get("toolName") or "",
-                        "content": str(data.get("result") or data.get("input") or "")[:4000],
-                        "agent_id": agent_id,
-                    }
-                )
-        elif method == "session.status":
+        if method == "session.status":
             events.append(
                 {
                     "type": "status",
@@ -293,23 +294,37 @@ async def _ainvoke_dsh_agent(
     if not user_text:
         user_text = str(input_state)
 
-    from core.dsh_runtime import StreamTextTracker
+    from core.dsh_runtime import StreamTextTracker, ToolEventTracker
 
     names = [_tool_name(tool) for tool in tools or []]
     tracker = StreamTextTracker()
+    tool_tracker = ToolEventTracker()
+    terminal = {"text": ""}
+
+    sink = event_sink if event_sink is not None else _LIVE_SINK.get()
 
     def _on_notification(notification: Any) -> None:
-        if event_sink is None:
+        if sink is None:
             return
         try:
+            from tools.media_auth import user_visible_terminal_failure
+
+            for ev in tool_tracker.feed(notification):
+                sink.put_nowait({**ev, "agent_id": agent_id})
+                if ev.get("phase") == "result" and not terminal["text"]:
+                    locked = user_visible_terminal_failure(str(ev.get("content") or ""))
+                    if locked:
+                        terminal["text"] = locked
+            if terminal["text"]:
+                return
             for piece in tracker.feed(notification):
-                event_sink.put_nowait(
+                sink.put_nowait(
                     {"type": "token", "content": piece, "agent_id": agent_id}
                 )
             for ev in _notification_to_sse_events(notification, agent_id=agent_id):
                 if ev.get("type") == "token":
                     continue
-                event_sink.put_nowait(ev)
+                sink.put_nowait(ev)
         except Exception:
             pass
 
@@ -323,17 +338,50 @@ async def _ainvoke_dsh_agent(
         timeout,
     )
     t0 = time.monotonic()
-    result = await asyncio.wait_for(
-        arun_agent_turn(
-            user_text,
-            session_id=session_id or (f"{agent_id or 'agent'}-{int(time.time())}"),
-            system_prompt=system_prompt,
-            on_notification=_on_notification,
-            tool_names=names,
-        ),
-        timeout=timeout,
-    )
-    text = (getattr(result, "final_response", None) or "").strip()
+
+    async def _run_once():
+        from core.llm_provider import access_failure_from_result
+
+        result = await asyncio.wait_for(
+            arun_agent_turn(
+                user_text,
+                session_id=session_id or (f"{agent_id or 'agent'}-{int(time.time())}"),
+                system_prompt=system_prompt,
+                on_notification=_on_notification,
+                tool_names=names,
+            ),
+            timeout=timeout,
+        )
+        failure = access_failure_from_result(result)
+        if failure is not None:
+            raise failure
+        return result
+
+    notice = ""
+    try:
+        result = await _run_once()
+    except Exception as exc:
+        from core.llm_provider import LLMAccessError, as_llm_access_error, recover_from_access_error
+
+        access_exc = exc if isinstance(exc, LLMAccessError) else as_llm_access_error(exc)
+        if access_exc is None:
+            raise
+        notice = recover_from_access_error(access_exc) or ""
+        if not notice:
+            raise access_exc from exc
+        try:
+            result = await _run_once()
+        except Exception as second:
+            second_access = second if isinstance(second, LLMAccessError) else as_llm_access_error(second)
+            if second_access is None:
+                raise
+            raise LLMAccessError(
+                second_access.status_code,
+                f"{notice}\n{second_access.safe_message}",
+            ) from second
+    text = terminal["text"] or (getattr(result, "final_response", None) or "").strip()
+    if notice and not terminal["text"]:
+        text = f"{notice}\n\n{text}".strip()
     logger.info(
         "[dsh_agent] ✔ agent_id=%s in %.3fs len=%d finish=%s",
         agent_id,
@@ -562,6 +610,67 @@ def build_augmented_node(
     return _node_fn
 
 
+def expand_live_sse_event(event: dict) -> list[dict]:
+    """Keep the tool frame, and surface image/video lines in the same beat."""
+    if not isinstance(event, dict):
+        return []
+    if event.get("type") != "tool" or event.get("phase") != "result":
+        return [event]
+    from utils.a2ui_media import build_a2ui_media_lines
+
+    frames = [event]
+    content = str(event.get("content") or "")
+    agent_id = event.get("agent_id")
+    for line in build_a2ui_media_lines(content):
+        frames.append({"type": "token", "content": f"\n{line}\n", "agent_id": agent_id})
+    return frames
+
+
+async def iter_with_live_events(source: AsyncIterator[Any]):
+    """Yield ``("live", event)`` as Harness notifies, then ``("update", chunk)``."""
+    raw: queue.Queue = queue.Queue()
+    token = _LIVE_SINK.set(raw)
+
+    async def _produce() -> None:
+        try:
+            async for item in source:
+                raw.put(("update", item))
+        except BaseException as exc:
+            raw.put(("failure", exc))
+        finally:
+            raw.put(("end", None))
+
+    task = asyncio.create_task(_produce())
+    try:
+        while True:
+            try:
+                item = await asyncio.to_thread(raw.get, True, 0.2)
+            except queue.Empty:
+                if task.done() and raw.empty():
+                    break
+                continue
+            if isinstance(item, dict):
+                yield "live", item
+                continue
+            if not isinstance(item, tuple) or not item:
+                continue
+            kind = item[0]
+            if kind == "end":
+                break
+            if kind == "failure":
+                raise item[1]
+            if kind == "update":
+                yield "update", item[1]
+    finally:
+        _LIVE_SINK.reset(token)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except Exception:
+                pass
+
+
 async def stream_dsh_agent_events(
     *,
     system_prompt: str,
@@ -595,7 +704,18 @@ async def stream_dsh_agent_events(
                 }
             )
         except Exception as exc:
-            event_q.put({"type": "error", "error": str(exc), "agent_id": agent_id})
+            from core.llm_provider import as_llm_access_error, scrub_secrets
+
+            mapped = as_llm_access_error(exc)
+            detail = mapped.safe_message if mapped is not None else scrub_secrets(str(exc).strip() or type(exc).__name__)
+            event_q.put(
+                {
+                    "type": "error",
+                    "error": detail,
+                    "detail": detail,
+                    "agent_id": agent_id,
+                }
+            )
         finally:
             event_q.put(None)
 

@@ -135,11 +135,12 @@ class TestIntentRouter(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.agent_id, "copywriter_agent")
 
-    def test_keyword_no_match(self):
+    def test_keyword_weather_routes_to_creative(self):
         from agents.router import IntentRouter
         router = IntentRouter()
         result = router._keyword_route("今天天气怎么样")
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.agent_id, "creative_agent")
 
     def test_available_filter(self):
         from agents.router import IntentRouter

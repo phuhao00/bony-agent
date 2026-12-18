@@ -137,6 +137,10 @@ def generate_image(prompt: str) -> str:
     输入应该是一段描述性的文本，例如 '一只在太空弹吉他的猫'。
     返回生成的图片 URL 和本地保存路径。
     """
+    from tools.media_auth import deepseek_media_unavailable
+
+    return deepseek_media_unavailable("image")
+
     from core.media_models import get_current_media_model
 
     # 从媒体模型注册表获取用户选中的图片模型
@@ -157,7 +161,9 @@ def generate_image(prompt: str) -> str:
     logger.info(f"[ImageGen] model={selected['id']}, api_type={api_type}, prompt={prompt[:80]}")
 
     if not selected.get("available", False):
-        return f"❌ 选中的图片模型 [{model_name}] 不可用 (API Key 未配置)。请在设置中切换到可用的模型。"
+        from tools.media_auth import missing_key_message
+
+        return missing_key_message("image", model_name)
 
     try:
         url = ""
@@ -239,13 +245,40 @@ def generate_image(prompt: str) -> str:
             logger.info(f"Image generated successfully (OpenAI): {url}")
 
         elif api_type == "zhipu_native":
+            from tools.media_auth import (
+                auth_rejection_message,
+                cached_rejection,
+                is_auth_rejection,
+                remember_rejection,
+            )
+
+            secret = _get_provider_api_key("zhipu") or ""
+            mid = model_id or "cogview-3-plus"
+            cached = cached_rejection("zhipu", mid, secret)
+            if cached:
+                logger.info("[ImageGen] skip repeat auth call model=%s", model_name)
+                return cached
             client = get_client()
             if not client:
-                return "❌ ZhipuAI 客户端初始化失败，请检查 ZHIPUAI_API_KEY。"
-            response = client.images.generations(
-                model=model_id or "cogview-3-plus",
-                prompt=prompt,
-            )
+                from tools.media_auth import missing_key_message
+
+                return missing_key_message("image", model_name)
+            try:
+                response = client.images.generations(
+                    model=mid,
+                    prompt=prompt,
+                )
+            except Exception as exc:
+                if is_auth_rejection(exc):
+                    msg = remember_rejection(
+                        "zhipu",
+                        mid,
+                        secret,
+                        auth_rejection_message("image", model_name),
+                    )
+                    logger.warning("[ImageGen] auth rejected model=%s status=401", model_name)
+                    return msg
+                raise
             url = response.data[0].url
             logger.info(f"Image generated successfully (Zhipu): {url}")
 
@@ -463,13 +496,36 @@ def generate_image(prompt: str) -> str:
         return f"✅ 图片生成成功！\n\n**供应商:** {provider_name}{model_info}\n**URL:** {url}"
 
     except requests.exceptions.HTTPError as he:
+        from tools.media_auth import auth_rejection_message, is_auth_rejection, remember_rejection
+
         status_code = he.response.status_code if he.response is not None else "Unknown"
+        if status_code == 401 or is_auth_rejection(he):
+            secret = _get_provider_api_key(provider_name) or ""
+            msg = remember_rejection(
+                provider_name,
+                model_id,
+                secret,
+                auth_rejection_message("image", model_name),
+            )
+            logger.warning("[ImageGen] auth rejected model=%s status=401", model_name)
+            return msg
         if status_code == 429:
-            return f"❌ API 频率限制 (429): 多半是由于 Google AI 免费层级的限流。建议切换到智谱 AI (ZhipuAI) 或降低请求频率。"
-        error_msg = f"HTTP Error {status_code}: {str(he)}"
-        logger.error(error_msg, exc_info=True)
-        return f"❌ 图片生成失败 ({model_name}): {error_msg}"
+            return f"❌ API 频率限制 (429): 请求太快或额度用完。没有生成图片。图片密钥和对话供应商是分开的。"
+        logger.error("[ImageGen] http error model=%s status=%s", model_name, status_code)
+        return f"图片生成失败：{model_name}，HTTP {status_code}。没有生成图片。"
     except Exception as e:
-        error_msg = f"Failed to generate image ({model_name}): {str(e)}"
-        logger.error(error_msg, exc_info=True)
-        return f"❌ 图片生成失败 ({model_name}): {str(e)}"
+        from core.llm_provider import scrub_secrets
+        from tools.media_auth import auth_rejection_message, is_auth_rejection, remember_rejection
+
+        if is_auth_rejection(e):
+            secret = _get_provider_api_key(provider_name) or ""
+            msg = remember_rejection(
+                provider_name,
+                model_id,
+                secret,
+                auth_rejection_message("image", model_name),
+            )
+            logger.warning("[ImageGen] auth rejected model=%s status=401", model_name)
+            return msg
+        logger.error("[ImageGen] failed model=%s err=%s", model_name, scrub_secrets(type(e).__name__))
+        return f"图片生成失败：{model_name}。没有生成图片。"

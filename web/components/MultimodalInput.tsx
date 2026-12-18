@@ -36,6 +36,7 @@ type Props = {
   rows?: number;
   className?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
+  disabled?: boolean;
 };
 
 const ALLOWED_EXT = new Set([
@@ -143,6 +144,7 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
       rows = 1,
       className = "",
       inputRef: externalRef,
+      disabled = false,
     },
     ref,
   ) {
@@ -232,6 +234,7 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
     const handleDrop = (e: React.DragEvent) => {
       e.preventDefault();
       setDragOver(false);
+      if (disabled) return;
       if (e.dataTransfer.files) addFiles(e.dataTransfer.files);
     };
 
@@ -273,12 +276,14 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
           <textarea
             ref={textareaRef as React.RefObject<HTMLTextAreaElement>}
             rows={rows}
-            className="chat-composer-input chat-placeholder-high-contrast min-h-[3rem] w-full resize-none bg-transparent px-4 py-3 text-[15px] leading-relaxed text-neutral-900 focus:outline-none"
+            disabled={disabled}
+            aria-disabled={disabled}
+            className="chat-composer-input chat-placeholder-high-contrast min-h-[3rem] w-full resize-none bg-transparent px-4 py-3 text-[15px] leading-relaxed text-neutral-900 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             value={value}
             placeholder={placeholder}
             onChange={handleTextChange}
             onKeyDown={onKeyDown}
-            onPaste={handlePaste}
+            onPaste={disabled ? undefined : handlePaste}
           />
         </div>
 

@@ -7,15 +7,11 @@ import os
 from typing import Any, AsyncIterator, List
 
 from agents.chat_request import ChatMessage, ChatRequest
-from agents.workspace_context import augment_input_with_workspace, resolve_workspace_root
-from utils.workspace_root import workspace_root_scope
-from agents.graph_router import select_graph
-from agents.orchestrator import invoke_multi_agent, stream_multi_agent
-from agents.planning_bot import get_planning_graph
+from agents.workspace_context import augment_input_with_workspace
+from agents.graph_router import GraphRouteResult, select_graph
 from agents.chat_graph import invoke_chat_graph, stream_chat_graph
-from agents.sse_adapter import graph_selected_event, metadata_event
+from agents.sse_adapter import metadata_event
 from core.llm_provider import get_current_model, get_provider_id
-from core.assistant_catalog import get_by_agent_id
 from services.memory_coordinator import augment_input_with_memory, get_memory_coordinator
 from utils.logger import setup_logger
 from utils.trace_store import append_trace_event, create_trace, finalize_trace, update_trace_metadata
@@ -23,6 +19,29 @@ from utils.trace_store import append_trace_event, create_trace, finalize_trace, 
 logger = setup_logger("chat_service")
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# These fields name a collaborating agent. The main-chat stream must not carry them.
+_AGENT_LABEL_KEYS = ("agent_id", "next_agent", "assistant", "completed_agents")
+_ORCHESTRATION_EVENT_TYPES = frozenset({"assistant_selected", "decision", "agent_result"})
+
+
+def _public_chat_event(event: dict[str, Any]) -> dict[str, Any] | None:
+    """Drop orchestration labels before an event reaches the chat client."""
+    if event.get("type") in _ORCHESTRATION_EVENT_TYPES:
+        return None
+    public = {key: value for key, value in event.items() if key not in _AGENT_LABEL_KEYS}
+    if public.get("graph_id") not in (None, "", "chat"):
+        public["graph_id"] = "chat"
+    return public
+
+
+def _graph_selected_event(route: GraphRouteResult) -> dict[str, Any]:
+    return {
+        "type": "graph_selected",
+        "graph_id": "chat",
+        "reason": route.reason,
+        "confidence": route.confidence,
+    }
 
 
 def _resolve_chat_messages(req: ChatRequest) -> list[ChatMessage]:
@@ -81,34 +100,29 @@ async def _memory_prefetch_events(
     return agent_input, events
 
 
-async def stream_planning_graph(
-    user_input: str,
-    api_key: str,
-    thread_id: str,
-) -> AsyncIterator[dict[str, Any]]:
-    from agents.checkpoint import graph_run_config
+def _messages_for_harness_turn(req: ChatRequest, latest_user_text: str) -> list[ChatMessage]:
+    """Keep history, and send the augmented latest user text into the one Harness turn."""
+    messages = _resolve_chat_messages(req)
+    if not messages or not latest_user_text:
+        return messages
+    updated = list(messages)
+    for index in range(len(updated) - 1, -1, -1):
+        if updated[index].role == "user":
+            updated[index] = ChatMessage(role="user", content=latest_user_text)
+            break
+    return updated
 
-    graph = get_planning_graph(api_key)
-    config = graph_run_config(thread_id)
-    yield {"type": "start", "graph_id": "planning", "input": user_input}
-    async for chunk in graph.astream({"input": user_input, "plan": [], "past_steps": [], "response": ""}, config=config, stream_mode="updates"):
-        for node_name, update in chunk.items():
-            if not isinstance(update, dict):
-                continue
-            if update.get("plan"):
-                yield {
-                    "type": "decision",
-                    "next_agent": "planner",
-                    "guidance": str(update.get("plan")),
-                    "completed_agents": [],
-                }
-            if update.get("response"):
-                yield {
-                    "type": "final",
-                    "response": str(update["response"]),
-                    "completed_agents": ["planning"],
-                    "graph_id": "planning",
-                }
+
+async def _prepare_turn_text(req: ChatRequest, trace_id: str) -> tuple[str, list[dict[str, Any]]]:
+    user_text = req.resolved_input()
+    agent_input, mem_events = await _memory_prefetch_events(
+        user_text,
+        req.preferences,
+        trace_id,
+        session_id=req.thread_id or trace_id,
+    )
+    agent_input = augment_input_with_workspace(agent_input, req.workspace_context.to_state_dict())
+    return agent_input, mem_events
 
 
 async def stream_agent_chat(
@@ -117,77 +131,44 @@ async def stream_agent_chat(
     api_key: str = "",
     trace_id: str,
 ) -> AsyncIterator[dict[str, Any]]:
+    """One DeepSeek Harness turn. Tool bundle comes from the selected capability or keywords."""
     route = select_graph(req)
     provider = get_provider_id()
     model = get_current_model()
     user_text = req.resolved_input()
 
-    yield metadata_event(
+    meta = metadata_event(
         trace_id=trace_id,
-        graph_id=route.graph_id,
+        graph_id="chat",
         provider=provider,
         model=model,
-        mode=req.mode,
-        agent_id=route.agent_id,
+        mode="chat",
+        agent_id=None,
     )
-    gs = graph_selected_event(route)
-    append_trace_event(trace_id, gs)
-    yield gs
-    selected_assistant = get_by_agent_id(route.agent_id)
-    if selected_assistant:
-        assistant_event = {
-            "type": "assistant_selected",
-            "agent_id": route.agent_id,
-            "assistant": selected_assistant.to_dict(),
-            "reason": route.reason,
-            "confidence": route.confidence,
-        }
-        append_trace_event(trace_id, assistant_event)
-        yield assistant_event
+    append_trace_event(trace_id, meta)
+    yield meta
 
-    agent_input, mem_events = await _memory_prefetch_events(
-        user_text, req.preferences, trace_id,
-        session_id=req.thread_id or trace_id,
-    )
+    selected = _graph_selected_event(route)
+    append_trace_event(trace_id, selected)
+    yield selected
+
+    agent_input, mem_events = await _prepare_turn_text(req, trace_id)
     for ev in mem_events:
         yield ev
 
-    ws_ctx = req.workspace_context.to_state_dict()
-    agent_input = augment_input_with_workspace(agent_input, ws_ctx)
+    append_trace_event(trace_id, {"type": "start", "input": user_text, "graph_id": "chat"})
 
-    append_trace_event(trace_id, {"type": "start", "input": user_text, "graph_id": route.graph_id})
-
-    if route.graph_id == "chat":
-        async for event in stream_chat_graph(
-            messages=_resolve_chat_messages(req),
-            preferences=req.preferences,
-            agent_id=route.agent_id,
-            api_key=api_key,
-        ):
-            append_trace_event(trace_id, event)
-            yield event
-        return
-
-    if route.graph_id == "planning":
-        async for event in stream_planning_graph(agent_input, api_key, trace_id):
-            append_trace_event(trace_id, event)
-            yield event
-        return
-
-    # orchestrator
-    ws_root = resolve_workspace_root(ws_ctx)
-    with workspace_root_scope(ws_root):
-        async for event in stream_multi_agent(
-            agent_input,
-            api_key,
-            preferences=req.preferences.to_state_dict(),
-            workspace_context=ws_ctx,
-            thread_id=trace_id,
-            use_publish_pipeline=route.use_publish_pipeline,
-            route_input=user_text,
-        ):
-            append_trace_event(trace_id, event)
-            yield event
+    async for event in stream_chat_graph(
+        messages=_messages_for_harness_turn(req, agent_input),
+        preferences=req.preferences,
+        agent_id=route.agent_id,
+        api_key=api_key,
+    ):
+        public = _public_chat_event(event)
+        if public is None:
+            continue
+        append_trace_event(trace_id, public)
+        yield public
 
 
 async def invoke_agent_chat(req: ChatRequest, *, api_key: str = "", trace_id: str = "") -> dict[str, Any]:
@@ -196,43 +177,23 @@ async def invoke_agent_chat(req: ChatRequest, *, api_key: str = "", trace_id: st
     agent_input = user_text
     if req.preferences.chat_memory_recall:
         prefetch = await asyncio.to_thread(
-            augment_input_with_memory, user_text,
+            augment_input_with_memory,
+            user_text,
             trace_id=trace_id or "",
             session_id=req.thread_id or trace_id or "",
         )
         agent_input = str(prefetch.get("input") or user_text)
+    agent_input = augment_input_with_workspace(agent_input, req.workspace_context.to_state_dict())
 
-    ws_ctx = req.workspace_context.to_state_dict()
-    agent_input = augment_input_with_workspace(agent_input, ws_ctx)
-
-    if route.graph_id == "chat":
-        return await invoke_chat_graph(
-            messages=_resolve_chat_messages(req),
-            preferences=req.preferences,
-            agent_id=route.agent_id,
-            api_key=api_key,
-        )
-    if route.graph_id == "planning":
-        graph = get_planning_graph(api_key)
-        from agents.checkpoint import graph_run_config
-
-        result = await graph.ainvoke(
-            {"input": agent_input, "plan": [], "past_steps": [], "response": ""},
-            config=graph_run_config(trace_id or "planning-sync"),
-        )
-        return {"response": result.get("response", ""), "completed_agents": ["planning"], "graph_id": "planning"}
-
-    ws_root = resolve_workspace_root(ws_ctx)
-    with workspace_root_scope(ws_root):
-        return await invoke_multi_agent(
-            agent_input,
-            api_key,
-            preferences=req.preferences.to_state_dict(),
-            workspace_context=ws_ctx,
-            thread_id=trace_id,
-            use_publish_pipeline=route.use_publish_pipeline,
-            route_input=user_text,
-        )
+    result = await invoke_chat_graph(
+        messages=_messages_for_harness_turn(req, agent_input),
+        preferences=req.preferences,
+        agent_id=route.agent_id,
+        api_key=api_key,
+    )
+    public = _public_chat_event(result) or {}
+    public["graph_id"] = "chat"
+    return public
 
 
 def create_chat_trace(req: ChatRequest) -> str:

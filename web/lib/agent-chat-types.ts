@@ -14,6 +14,7 @@ export type AgentChatPreferences = {
   chatMemoryRecall?: boolean;
   unboundMode?: boolean;
   chatMemoryEnabled?: boolean;
+  companionMode?: boolean;
 };
 
 export type AgentChatMessage = {

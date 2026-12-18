@@ -234,8 +234,8 @@ class Session:
         wire order. Every result retains this Session id, its root events and
         Session-tree notifications, including overlapping work. Native refusals
         return finish_reason="error". Routing, transport and observer failures
-        raise without rolling back work. ``time_zone`` is not sent: runtime 0.2.2
-        ``session/query`` allows only a non-empty sessionId and contentBlocks.
+        raise without rolling back work. ``time_zone`` is not sent: ``session/query``
+        allows only a non-empty sessionId and contentBlocks.
         """
         self.harness.start()
         with self.harness.client.subscribe_session_notifications(self.id) as subscription:

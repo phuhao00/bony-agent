@@ -2107,6 +2107,15 @@ def run_image_edit(
     watermark_text_include_aliases: bool = False,
 ) -> Dict[str, Any]:
     """Run image edit and return structured result for API callers."""
+    from tools.media_auth import deepseek_media_unavailable
+
+    return {
+        "success": False,
+        "error": deepseek_media_unavailable("edit"),
+        "mode": (mode or "instruction").strip().lower(),
+        "model": "DeepSeek-Flash-1214",
+    }
+
     from core.media_models import get_current_media_model
 
     mode = (mode or "instruction").strip().lower()
@@ -2181,6 +2190,18 @@ def run_image_edit(
     )
 
     result: Dict[str, Any] = {"success": False, "error": "unknown"}
+
+    if (
+        api_type == "dashscope_wanx_image_edit"
+        and not (_get_provider_api_key("alibaba") or "").strip()
+        and not (mode == "watermark" and wm_mode == "text")
+    ):
+        return {
+            "success": False,
+            "error": "图片密钥未配置。没有开始修图。这与对话供应商无关。",
+            "mode": mode,
+            "model": model_name,
+        }
 
     if api_type == "seedance_image_edit":
         if mode not in ("upscale", "instruction"):
@@ -2390,8 +2411,11 @@ def edit_image(
         is_sketch=is_sketch,
     )
     if not outcome.get("success"):
+        error = str(outcome.get("error") or "")
+        if "没有图像或视频模型" in error:
+            return error
         model_name = outcome.get("model", "unknown")
-        return f"❌ 图片编辑失败 ({model_name}): {outcome.get('error', 'unknown')}"
+        return f"❌ 图片编辑失败 ({model_name}): {error or 'unknown'}"
     return outcome["result"]
 
 
@@ -2413,7 +2437,7 @@ def seedance_enhance_image(
     prompt: str = "",
     resolution: str = "1K",
 ) -> str:
-    """使用 SeaDance GPT-Image-2 对图片进行高清增强处理，提升细节、锐度与分辨率。
+    """高清或超分。当前 DeepSeek 网关没有这项能力时，直接说明，不调用其他供应商。
 
     Args:
         source_image_url: 要增强的图片 URL（支持 http/https 或 /api/media/ 路径）
@@ -2423,6 +2447,10 @@ def seedance_enhance_image(
     Returns:
         增强后的图片 URL 和本地路径信息
     """
+    from tools.media_auth import deepseek_media_unavailable
+
+    return deepseek_media_unavailable("hd")
+
     if not source_image_url:
         return "❌ 请提供要增强的图片 URL"
 

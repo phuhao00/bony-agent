@@ -14,11 +14,11 @@ python-multipart
 python-dotenv
 bcrypt
 python-jose[cryptography]
-# DeepSeek Harness Python SDK — vendored under ../vendor/deepseek-harness-sdk
-# (auto-added to sys.path by core.dsh_runtime). When PyPI wheels publish:
-# deepseek-harness-sdk
-# deepseek-harness-runtime-bin
-# Until then set DSH_BIN to a built dsh, or AI_RUNTIME=legacy for ChatOpenAI fallback.
+# DeepSeek Harness is vendored at ../vendor/deepseek-harness-sdk and inserted
+# on sys.path by core.dsh_runtime. The macos-arm64 runtime binary matches
+# official PyPI deepseek-harness-sdk / deepseek-harness-runtime-bin 0.3.0rc2
+# (github.com/deepseek-ai/deepseek-harness tag dsh-v0.3.0-rc.2).
+# Do not pip-install the unrelated third-party package named deepseek-harness.
 # zhipuai — 可选；仅在使用智谱媒体 API 时需要。默认通义千问无需安装。
 dashscope>=1.20.0
 requests

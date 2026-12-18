@@ -477,6 +477,17 @@ def _optimize_scene_prompt(
     }
 
 
+def _stop_without_retry(error: str) -> bool:
+    """Missing key or 401 is final. Do not retry and do not write a placeholder clip."""
+    text = error or ""
+    lower = text.lower()
+    if "未配置" in text and ("API_KEY" in text or "密钥" in text or "api key" in lower):
+        return True
+    if "401" in text or "身份验证失败" in text or "密钥被供应商拒绝" in text or "密钥被拒" in text:
+        return True
+    return False
+
+
 def stitch_long_video(segment_paths: List[str], output_name: Optional[str] = None) -> str:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("系统未安装 FFmpeg")
@@ -693,6 +704,9 @@ def run_long_video_task(task_id: str, prompt: str, duration_sec: int, style: str
                             scene["retry_count"] = max(0, attempt - 1)
                             scene["error"] = last_error
 
+                        if _stop_without_retry(last_error or ""):
+                            raise RuntimeError(last_error)
+
                         if attempt <= LONG_VIDEO_MAX_RETRIES:
                             current_prompt = (
                                 f"{current_prompt}。"
@@ -810,7 +824,7 @@ def get_long_video_task(task_id: str) -> Optional[Dict[str, Any]]:
 @tool
 def produce_long_video(prompt: str, duration_sec: int = 30, style: str = "cinematic") -> str:
     """
-    长视频工坊专用：基于阿里通义 Wan 的多段分段生成 pipeline，将你描述的主题/脚本拆成多分镜并联渲染并拼接成片。
+    长视频。当前 DeepSeek 网关没有视频模型时直接说明，不调用其他供应商。
     适用于「成片较长、多分镜连续叙事」的请求；普通几秒短视频不要用本工具。
     参数：
     - prompt：影片主题与画面叙事要求（可分镜简述）
@@ -824,6 +838,10 @@ def produce_long_video(prompt: str, duration_sec: int = 30, style: str = "cinema
     cleaned = (prompt or "").strip()
     if not cleaned:
         return "❌ 请提供清晰的创意描述后再生成长视频。"
+
+    from tools.media_auth import deepseek_media_unavailable
+
+    return deepseek_media_unavailable("long_video")
 
     bounded = max(
         DEFAULT_SEGMENT_SECONDS,

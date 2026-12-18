@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -24,11 +25,34 @@ from utils.logger import setup_logger
 
 logger = setup_logger("dsh_runtime")
 
+
+def _forward_harness_stderr() -> None:
+    """The runtime prints skipped patches on stderr. The app logger otherwise drops them."""
+    harness_logger = logging.getLogger("deepseek_harness.runtime")
+    if getattr(harness_logger, "_bony_forwarded", False):
+        return
+
+    class _Bridge(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            logger.info("%s", record.getMessage())
+
+    harness_logger.addHandler(_Bridge())
+    harness_logger.setLevel(logging.INFO)
+    harness_logger.propagate = False
+    harness_logger._bony_forwarded = True  # type: ignore[attr-defined]
+
+
+_forward_harness_stderr()
+
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _BACKEND_ROOT.parent
 _VENDOR_SDK = _REPO_ROOT / "vendor" / "deepseek-harness-sdk"
 _PATCHES_DIR = Path(__file__).resolve().parent / "dsh_patches"
 _NO_SHELL_PATCH = _PATCHES_DIR / "sdk-minimal-no-shell.patch.yml"
+_SDK_NO_REPO_TOOLS_PATCH = _PATCHES_DIR / "sdk-no-repo-tools.patch.yml"
+# Model-facing name from @deepseek-ai/dsh-mcp-client 0.2.2-rc.2: mcp__<serverName>__<rawName>.
+MCP_SERVER_NAME = "bony"
+MCP_PUBLIC_PREFIX = f"mcp__{MCP_SERVER_NAME}__"
 # Plugin id differs by profile; both point at @deepseek-ai/dsh-session-persistence-jsonl.
 _SESSION_JSONL_PATCH = {
     "sdk": _PATCHES_DIR / "sdk-session-jsonl.patch.yml",
@@ -102,10 +126,23 @@ def sanitize_mcp_tool_name(name: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in str(name))[:64]
 
 
+def mcp_public_tool_name(name: str) -> str:
+    """Name the model must call. The MCP server still filters on the raw name."""
+    raw = sanitize_mcp_tool_name(name)
+    if not raw or raw in _MCP_META_TOOLS:
+        return ""
+    public = f"{MCP_PUBLIC_PREFIX}{raw}"
+    return public if len(public) <= 64 else ""
+
+
+# Escape hatches that can call the whole catalog. Agents never receive them.
+_MCP_META_TOOLS = frozenset({"bony_call_tool", "bony_list_tools"})
+
+
 def publish_tool_allowlist(names: Iterable[str]) -> str:
     """Persist one agent's tool names and return the id the MCP URL carries.
 
-    The sdk profile loads MCP tools once at process start (toolLoading: eager).
+    The sdk profile connects this MCP server once, when the process starts.
     A stable id lets the same agent reuse one dsh process, while a different
     agent gets a different process instead of the full catalog.
     """
@@ -114,6 +151,7 @@ def publish_tool_allowlist(names: Iterable[str]) -> str:
             sanitized
             for raw in names
             if (sanitized := sanitize_mcp_tool_name(str(raw).strip()))
+            and sanitized not in _MCP_META_TOOLS
         }
     )
     payload = "\n".join(cleaned)
@@ -213,7 +251,7 @@ def resolve_dsh_provider_model() -> tuple[str, str, Optional[str], Optional[int]
     return route, model, get_api_key(pid), max_tokens
 
 
-# Shipped plugin id in deepseek-harness-runtime 0.2.2. A different id is an unknown
+# Shipped plugin id in deepseek-harness-runtime 0.3.0-rc.2. A different id is an unknown
 # patch target and is skipped, so no adapter is registered.
 _PI_AI_PLUGIN_ID = "llm-pi-ai"
 _PI_AI_PLUGIN_NAME = "@deepseek-ai/dsh-llm-pi-ai"
@@ -250,12 +288,14 @@ def _indent_block(text: str, spaces: int) -> str:
 def extra_profile_patches(profile: str) -> list[Path]:
     """Overlays applied on top of the shipped profile.
 
-    Both profiles share ``$DSH_HOME/sessions``. sdk-minimal writes uncompressed
-    ``session.v4.jsonl``. The sdk bundle leaves compression unset, and the
-    runtime then defaults to zstd and refuses that root. Pin both to ``none``.
+    Both profiles share ``$DSH_HOME/sessions`` and write uncompressed
+    ``session.v4.jsonl``. The sdk bundle leaves compression unset; pin both
+    profiles to ``none`` so the root is not opened as zstd or gzip.
 
     sdk-minimal is also a text completion. Its shipped shell tools make models
     emit bash calls, and the turn then ends with an empty final_response.
+    The sdk profile's bash/read/glob tools do the same on an agent turn when
+    the MCP name is missing, so those coding tools are disabled there too.
     """
     patches: list[Path] = []
     session_patch = _SESSION_JSONL_PATCH.get(profile)
@@ -263,6 +303,8 @@ def extra_profile_patches(profile: str) -> list[Path]:
         patches.append(session_patch)
     if profile == "sdk-minimal" and _NO_SHELL_PATCH.is_file():
         patches.append(_NO_SHELL_PATCH)
+    if profile == "sdk" and _SDK_NO_REPO_TOOLS_PATCH.is_file():
+        patches.append(_SDK_NO_REPO_TOOLS_PATCH)
     return patches
 
 
@@ -275,8 +317,10 @@ def write_provider_patch(profile: str = "sdk-minimal") -> Path:
     """
     from core.llm_provider import (
         PROVIDERS,
+        deepseek_selectable_models,
         get_alibaba_base_url,
         get_current_model,
+        get_deepseek_base_url,
         get_freellm_base_url,
         get_provider_id,
     )
@@ -292,10 +336,15 @@ def write_provider_patch(profile: str = "sdk-minimal") -> Path:
         base_url = get_alibaba_base_url().rstrip("/")
     elif pid == "freellm":
         base_url = get_freellm_base_url().rstrip("/")
+    elif pid == "deepseek":
+        base_url = get_deepseek_base_url().rstrip("/")
     else:
         base_url = (cfg.base_url or "").rstrip("/")
     model = get_current_model()
-    models = list(cfg.available_models or [])
+    if pid == "deepseek":
+        models = deepseek_selectable_models()
+    else:
+        models = list(cfg.available_models or [])
     if model and model not in models:
         models.insert(0, model)
     if not models and model:
@@ -367,7 +416,6 @@ class DshHarnessPool:
 
     def _current_fingerprint(self) -> str:
         from core.llm_provider import (
-            get_alibaba_base_url,
             get_api_key,
             get_current_model,
             get_provider_config,
@@ -378,7 +426,7 @@ class DshHarnessPool:
         key = get_api_key(pid) or ""
         digest = hashlib.sha256(key.encode()).hexdigest()[:12]
         cfg = get_provider_config()
-        base = get_alibaba_base_url() if pid == "alibaba" else (cfg.base_url or "")
+        base = cfg.base_url or ""
         return f"{pid}|{get_current_model()}|{digest}|{base}"
 
     def get(
@@ -396,8 +444,9 @@ class DshHarnessPool:
         process because the sdk profile reads tools/list once at startup.
         """
         allow_id = ""
-        if with_mcp and tool_names is not None:
-            allow_id = publish_tool_allowlist(tool_names)
+        if with_mcp:
+            # None is an empty allow list, not the full MCP catalog.
+            allow_id = publish_tool_allowlist(tool_names or [])
         fingerprint = self._current_fingerprint()
         mcp_key = "off"
         if with_mcp:
@@ -431,10 +480,12 @@ class DshHarnessPool:
         return harness
 
     def _create(self, *, profile: str, cwd: Optional[str], with_mcp: bool, allow_id: str = "") -> Any:
-        from core.llm_provider import ensure_chat_credentials
+        from core.llm_provider import prepare_chat_provider
 
-        # Refuse before the runtime process can call a provider with an empty key.
-        ensure_chat_credentials()
+        # Refuse empty keys; FreeLLM cooldown switches to another ready model first.
+        notice = prepare_chat_provider()
+        if notice:
+            logger.info("[dsh] prepare_chat_provider: %s", notice)
         DeepSeekHarness, DeepSeekHarnessConfig = _import_harness()
         home = str(dsh_home())
         workspace = cwd or default_workspace_cwd()
@@ -564,7 +615,7 @@ def run_agent_turn(
     harness = _POOL.get(profile="sdk", cwd=cwd, with_mcp=True, tool_names=names)
     sid = session_id or f"agent-{uuid.uuid4().hex[:12]}"
     logger.info("[dsh] agent turn profile=sdk tools=%s", "-" if names is None else len(names))
-    # session/query rejects every field except sessionId and contentBlocks.
+    # session/query sends only a non-empty sessionId and contentBlocks.
     del time_zone
     return harness.run(
         text,
@@ -692,6 +743,94 @@ def _frame_delta(frame: Any) -> tuple[str, list[str]]:
     return "delta", [text]
 
 
+def _content_blocks_text(content: Any) -> str:
+    """Join model-visible text blocks. Reasoning stays out of the user stream."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for block in content:
+        if isinstance(block, str):
+            parts.append(block)
+            continue
+        if not isinstance(block, dict) or block.get("type") == "reasoning":
+            continue
+        if block.get("type") == "text":
+            text = block.get("text")
+            if isinstance(text, str) and text:
+                parts.append(text)
+            continue
+        for key in ("url", "text", "path"):
+            value = block.get(key)
+            if isinstance(value, str) and value:
+                parts.append(value)
+                break
+    return "\n".join(parts)
+
+
+class ToolEventTracker:
+    """Map Harness ``tool/call`` and ``tool/result`` onto one agent's stream.
+
+    ``tool/call`` carries ``name``, ``callId``, and raw ``arguments``.
+    ``tool/result`` carries the model-facing ``message.content`` blocks and
+    pairs back to the call by ``callId``. The result text is what media tools
+    use to surface image and video URLs before the turn goes idle.
+    """
+
+    def __init__(self) -> None:
+        self._names: dict[str, str] = {}
+
+    def feed(self, notification: Any) -> list[dict]:
+        event = _session_event(*_note_payload(notification))
+        if event is None:
+            return []
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        etype = event.get("type")
+        if etype == "tool/call":
+            return [self._call(data)]
+        if etype == "tool/result":
+            return [self._result(data)]
+        return []
+
+    def _call(self, data: dict) -> dict:
+        name = str(data.get("name") or data.get("toolName") or "")
+        call_id = str(data.get("callId") or "")
+        if call_id and name:
+            self._names[call_id] = name
+        arguments = data.get("arguments")
+        if not isinstance(arguments, str):
+            arguments = str(data.get("input") or "")
+        return {
+            "type": "tool",
+            "phase": "call",
+            "tool": name,
+            "content": arguments[:4000],
+            "call_id": call_id,
+        }
+
+    def _result(self, data: dict) -> dict:
+        message = data.get("message") if isinstance(data.get("message"), dict) else {}
+        source = message.get("source") if isinstance(message.get("source"), dict) else {}
+        call_id = str(message.get("toolCallId") or source.get("callId") or data.get("callId") or "")
+        name = self._names.get(call_id) or str(data.get("name") or data.get("toolName") or "")
+        text = _content_blocks_text(message.get("content"))
+        if not text:
+            legacy = data.get("result")
+            text = legacy if isinstance(legacy, str) else ""
+        if not text:
+            error = data.get("error") if isinstance(data.get("error"), dict) else {}
+            reason = error.get("reason")
+            text = reason if isinstance(reason, str) else ""
+        return {
+            "type": "tool",
+            "phase": "result",
+            "tool": name,
+            "content": text[:4000],
+            "call_id": call_id,
+        }
+
+
 class StreamTextTracker:
     """Turn live deltas into SSE pieces and ignore the settled replay of the same text."""
 
@@ -756,6 +895,11 @@ def iter_completion_chunks(
                 system_prompt=system_prompt,
                 on_notification=on_notification,
             )
+            from core.llm_provider import access_failure_from_result
+
+            failure = access_failure_from_result(result)
+            if failure is not None:
+                raise failure
             if not tracker.emitted:
                 text = result if isinstance(result, str) else getattr(result, "final_response", None)
                 text = str(text or "").strip()
@@ -802,9 +946,22 @@ def ensure_bony_tools_mcp_server() -> dict[str, Any]:
 
     log_path = _REPO_ROOT / "logs" / "bony_mcp.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    python = _REPO_ROOT / "venv" / "bin" / "python"
-    if not python.is_file():
-        python = Path(sys.executable)
+    # Match start_local.sh: backend/.venv → .venv → venv → current interpreter.
+    python = next(
+        (
+            candidate
+            for candidate in (
+                _BACKEND_ROOT / ".venv" / "bin" / "python3",
+                _BACKEND_ROOT / ".venv" / "bin" / "python",
+                _REPO_ROOT / ".venv" / "bin" / "python3",
+                _REPO_ROOT / ".venv" / "bin" / "python",
+                _REPO_ROOT / "venv" / "bin" / "python3",
+                _REPO_ROOT / "venv" / "bin" / "python",
+            )
+            if candidate.is_file()
+        ),
+        Path(sys.executable),
+    )
     env = os.environ.copy()
     env["BONY_TOOLS_MCP_HOST"] = host
     env["BONY_TOOLS_MCP_PORT"] = str(port)

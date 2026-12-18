@@ -1,4 +1,5 @@
 from agents.base.bot import BaseAgent
+from agents.tool_wrap import as_langchain_tool
 from tools.media_tools import (
     cut_video_segment,
     split_video,
@@ -66,17 +67,17 @@ def _build_agent() -> BaseAgent:
         with_rag=False,
     )
     agent.tools.extend([
-        cut_video_segment,
-        split_video,
-        merge_clips,
-        change_video_speed,
-        overlay_video,
-        add_text_overlay,
-        apply_video_filter,
-        extract_audio_track,
-        replace_audio_track,
-        generate_opencut_project,
-        execute_edit_script,
+        as_langchain_tool(cut_video_segment),
+        as_langchain_tool(split_video),
+        as_langchain_tool(merge_clips),
+        as_langchain_tool(change_video_speed),
+        as_langchain_tool(overlay_video),
+        as_langchain_tool(add_text_overlay),
+        as_langchain_tool(apply_video_filter),
+        as_langchain_tool(extract_audio_track),
+        as_langchain_tool(replace_audio_track),
+        as_langchain_tool(generate_opencut_project),
+        as_langchain_tool(execute_edit_script),
     ])
     logger.info("[opencut_agent] built agent_id=%s tools=%d", AGENT_ID, len(agent.tools))
     return agent

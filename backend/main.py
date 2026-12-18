@@ -1877,7 +1877,10 @@ async def api_get_provider_config():
         get_current_model,
         get_vision_model,
         get_alibaba_base_url,
+        get_deepseek_base_url,
         get_freellm_base_url,
+        deepseek_chat_catalog,
+        deepseek_default_model,
         PROVIDERS,
         fetch_openrouter_models,
         _OPENROUTER_CACHE,
@@ -1888,6 +1891,14 @@ async def api_get_provider_config():
         asyncio.create_task(asyncio.to_thread(fetch_openrouter_models))
 
     config = get_provider_config()
+    ds_catalog = deepseek_chat_catalog()
+    ds_models = [row["id"] for row in ds_catalog if row.get("available")]
+    ds_unavailable = [
+        {"id": row["id"], "note": row.get("note") or "当前 base URL 不可用"}
+        for row in ds_catalog
+        if not row.get("available")
+    ]
+    ds_default = deepseek_default_model()
     return {
         "current": {
             "id": get_provider_id(),
@@ -1903,8 +1914,9 @@ async def api_get_provider_config():
             {
                 "id": pid,
                 "name": p.name,
-                "default_model": p.default_model,
-                "models": p.available_models,
+                "default_model": ds_default if pid == "deepseek" else p.default_model,
+                "models": ds_models if pid == "deepseek" else p.available_models,
+                "unavailable_models": ds_unavailable if pid == "deepseek" else [],
                 "env_var": p.api_key_env,
                 "has_key": bool(get_api_key(pid)),
                 # 须含通义「ALIBABA 或 DASHSCOPE」合并结果，供 Next /api/chat 等只读单字段的消费者使用
@@ -1914,6 +1926,8 @@ async def api_get_provider_config():
                     if pid == "alibaba"
                     else get_freellm_base_url()
                     if pid == "freellm"
+                    else get_deepseek_base_url()
+                    if pid == "deepseek"
                     else p.base_url
                 ),
                 "extra_keys": [
@@ -1949,12 +1963,12 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
     from core.llm_provider import (
         PROVIDERS,
         LLMAccessError,
-        _normalize_provider_id,
         clean_provider_api_keys,
         get_provider_config,
         get_api_key,
         get_provider_id,
         get_current_model,
+        guard_chat_provider_update,
     )
 
     changes = []
@@ -1975,12 +1989,14 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
         except LLMAccessError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
 
-    # 1. 更新供应商。别名收成规范 id 再保存，列表里不会多出第二家。
+    # 1. 更新供应商。目前只开放 DeepSeek；别名收成规范 id 再保存。
     canonical_provider = None
-    if req.provider:
-        canonical_provider = _normalize_provider_id(req.provider)
-        if canonical_provider not in PROVIDERS:
-            raise HTTPException(status_code=400, detail=f"Unknown provider: {req.provider}")
+    if req.provider or req.model:
+        try:
+            canonical_provider = guard_chat_provider_update(req.provider, req.model)
+        except LLMAccessError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    if canonical_provider:
         os.environ["LLM_PROVIDER"] = canonical_provider
         changes.append(f"LLM_PROVIDER={canonical_provider}")
         logger.info(f"Switched LLM provider to: {canonical_provider}")
@@ -5068,8 +5084,7 @@ async def api_publish_content(
                 metadata={"platform": req.platform, "media_urls": normalized_media_urls}
             )
             return {"success": True, "data": result_dict}
-        else:
-            return {"success": False, "error": result.error}
+        return {"success": False, "error": result.error, "data": result_dict}
 
     except Exception as e:
         logger.error(f"Publish error: {e}")
@@ -5912,6 +5927,46 @@ async def api_get_connector_capability_matrix():
     except Exception as e:
         logger.error(f"Get connector capability matrix error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/connectors/douyin/cli")
+async def api_douyin_cli_status():
+    """本机官方 douyin-open-cli 是否安装、是否登录。不下载二进制，不发布。"""
+    from tools.connectors.douyin_open_cli import probe
+
+    return await asyncio.to_thread(probe)
+
+
+@app.post("/connectors/douyin/cli/login/begin")
+async def api_douyin_cli_login_begin():
+    from tools.connectors.douyin_open_cli import login_begin
+
+    return await asyncio.to_thread(login_begin)
+
+
+@app.post("/connectors/douyin/cli/login/complete")
+async def api_douyin_cli_login_complete():
+    from tools.connectors.douyin_open_cli import login_complete
+
+    return await asyncio.to_thread(login_complete)
+
+
+@app.get("/connectors/douyin/cli/qr")
+async def api_douyin_cli_qr():
+    from fastapi.responses import Response
+    from tools.connectors.douyin_open_cli import read_qr_png
+
+    png = read_qr_png()
+    if not png:
+        raise HTTPException(status_code=404, detail="没有可展示的登录二维码")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/connectors/douyin/cli/videos")
+async def api_douyin_cli_videos(count: int = 5):
+    from tools.connectors.douyin_open_cli import list_recent_videos
+
+    return await asyncio.to_thread(list_recent_videos, count)
+
 
 @app.get("/connectors/platforms/{platform_id}")
 async def api_get_platform_status(platform_id: str):
