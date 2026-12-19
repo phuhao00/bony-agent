@@ -32,11 +32,6 @@ def _build_agent() -> BaseAgent:
     return agent
 
 
-def get_video_editor_agent(api_key: str):
-    """返回 executor (保持向后兼容)"""
-    logger.info("[video_editor_agent] get_video_editor_agent() → executor")
-    return _build_agent().get_executor(api_key)
-
 
 def get_video_editor_base_agent(api_key: str = "") -> BaseAgent:
     """返回 BaseAgent 实例 (供注册表和 Orchestrator 使用)"""

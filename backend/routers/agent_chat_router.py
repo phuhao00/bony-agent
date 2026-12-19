@@ -1,4 +1,4 @@
-"""FastAPI routes for unified LangGraph agent chat."""
+"""FastAPI routes for the main chat. One request is one DeepSeek Harness turn."""
 
 from __future__ import annotations
 
@@ -87,10 +87,12 @@ class AgentChatRequestBody(BaseModel):
     input: Optional[str] = None
     preferences: Optional[Dict[str, Any]] = None
     workspace_context: Optional[Dict[str, Any]] = None
+    # Composer capability id. It only selects this turn's tool set.
+    capability: Optional[str] = None
+    # Deprecated alias of ``capability`` for older clients and saved settings.
     agent_id: Optional[str] = None
-    graph_hint: str = "auto"
-    mode: str = "multi"
-    thread_id: Optional[str] = None
+    # Conversation id. Turns with the same id continue one native Harness session.
+    thread_id: Optional[str] = Field(default=None, max_length=200)
     stream: bool = True
 
 
@@ -100,20 +102,9 @@ def to_chat_request(body: AgentChatRequestBody) -> ChatRequest:
         input=body.input,
         preferences=ChatPreferences.from_camel(body.preferences),
         workspace_context=WorkspaceContext.from_raw(body.workspace_context),
-        agent_id=body.agent_id,
-        graph_hint=body.graph_hint,  # type: ignore[arg-type]
-        mode="multi",
+        capability=(body.capability or body.agent_id or None),
         thread_id=body.thread_id,
         stream=body.stream,
-    )
-
-
-def legacy_multi_to_chat(input_text: str, agent_id: Optional[str] = None, preferences: Optional[dict] = None) -> ChatRequest:
-    return ChatRequest(
-        input=input_text,
-        agent_id=agent_id,
-        mode="multi",
-        preferences=ChatPreferences.from_camel(preferences),
     )
 
 
@@ -121,7 +112,7 @@ async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
     from core.llm_provider import prepare_chat_provider
 
     req = to_chat_request(body)
-    trace_id = body.thread_id or create_chat_trace(req)
+    trace_id = create_chat_trace(req)
     try:
         notice = prepare_chat_provider()
         result = await invoke_agent_chat(req, api_key=get_api_key() or "", trace_id=trace_id)
@@ -131,7 +122,6 @@ async def api_agent_chat_invoke(body: AgentChatRequestBody) -> dict:
             trace_id,
             status="completed",
             final_response=str(result.get("response") or ""),
-            metadata_updates={"completed_agents": result.get("completed_agents") or [], "graph_id": result.get("graph_id")},
         )
         _record_trace_reflection(trace_id)
         after_chat_turn(req, str(result.get("response") or ""), trace_id)
@@ -164,27 +154,34 @@ async def api_agent_chat_stream(body: AgentChatRequestBody) -> StreamingResponse
         raise
 
     req = to_chat_request(body)
-    trace_id = body.thread_id or create_chat_trace(req)
+    trace_id = create_chat_trace(req)
     api_key = get_api_key() or ""
 
     async def event_generator():
         nonlocal notice
         final_response = ""
-        completed_agents: List[str] = []
+        failed_detail = ""
+        finalized = False
         try:
             async for event in stream_agent_chat(req, api_key=api_key, trace_id=trace_id):
                 event, notice = _attach_provider_notice(event, notice)
                 if event.get("type") == "final":
                     final_response = str(event.get("response") or "")
-                if event.get("completed_agents"):
-                    completed_agents = list(event.get("completed_agents") or [])
+                    finalize_trace(trace_id, status="completed", final_response=final_response)
+                    finalized = True
+                elif event.get("type") == "error":
+                    failed_detail = str(event.get("detail") or "")
+                    finalize_trace(trace_id, status="failed", error=failed_detail)
+                    finalized = True
                 yield format_sse_event(event)
-            finalize_trace(
-                trace_id,
-                status="completed",
-                final_response=final_response,
-                metadata_updates={"completed_agents": completed_agents},
-            )
+            if failed_detail:
+                if not finalized:
+                    finalize_trace(trace_id, status="failed", error=failed_detail)
+                _record_trace_reflection(trace_id)
+                yield format_sse_event({"type": "done"})
+                return
+            if not finalized:
+                finalize_trace(trace_id, status="completed", final_response=final_response)
             _record_trace_reflection(trace_id)
             after_chat_turn(req, final_response, trace_id)
             yield format_sse_event({"type": "done"})

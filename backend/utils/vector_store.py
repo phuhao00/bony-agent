@@ -9,6 +9,7 @@ import logging
 import os
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,6 +26,11 @@ except ImportError:
     IdMapIndex = None  # type: ignore
     logger.warning("turbovec not installed, falling back to local JSON")
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore
+
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MEMORY_DIR = Path(PROJECT_ROOT) / "storage" / "memory"
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
@@ -34,6 +40,7 @@ LOCAL_MEMORY_BACKUP = MEMORY_DIR / "memories.json.bak"
 MEMORY_INDEX_BASE = MEMORY_DIR / "agent_memory"
 MEMORY_INDEX_FILE = MEMORY_INDEX_BASE.with_suffix(".tvim")
 MEMORY_META_FILE = MEMORY_INDEX_BASE.with_suffix(".meta.json")
+MEMORY_LOCK_FILE = MEMORY_INDEX_BASE.with_suffix(".lock")
 
 DEFAULT_EMBEDDING_DIM = 384
 DEFAULT_BIT_WIDTH = 4
@@ -111,10 +118,25 @@ def _invalidate_graph_snapshots() -> None:
         pass
 
 
+def _meta_stamp() -> Optional[Tuple[int, int]]:
+    try:
+        st = MEMORY_META_FILE.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 class VectorStoreManager:
-    """向量数据库管理器：TurboVec IdMapIndex + JSON 元数据 side-car。"""
+    """向量数据库管理器：TurboVec IdMapIndex + JSON 元数据 side-car。
+
+    The backend and the MCP tool bridge are separate processes sharing these
+    files: reads reload when the side-car changed on disk, writes reload and
+    persist under an exclusive file lock so neither process clobbers the other.
+    """
 
     def __init__(self):
+        self._synced_with_disk = False
+        self._loaded_stamp: Optional[Tuple[int, int]] = None
         self._embedding_fn: Optional[LocalEmbeddingFunction] = None
         self.embedding_dim = DEFAULT_EMBEDDING_DIM
         self.use_local_fallback = False
@@ -143,7 +165,9 @@ class VectorStoreManager:
 
         try:
             if MEMORY_INDEX_FILE.exists() and MEMORY_META_FILE.exists():
-                self._load_from_disk()
+                with self._disk_lock(shared=True):
+                    self._load_from_disk()
+                self._synced_with_disk = True
             elif LOCAL_MEMORY_FILE.exists():
                 self.use_local_fallback = True
                 self._load_json_cache()
@@ -153,6 +177,7 @@ class VectorStoreManager:
                 )
             else:
                 self._index = IdMapIndex(dim=self.embedding_dim, bit_width=DEFAULT_BIT_WIDTH)
+                self._synced_with_disk = True
 
             self._rebuild_content_hash_index()
             logger.info(
@@ -169,9 +194,11 @@ class VectorStoreManager:
     def count(self) -> int:
         if self.use_local_fallback:
             return len(self._json_cache)
+        self._synced_read()
         return len(self._memories)
 
     def _load_from_disk(self) -> None:
+        stamp = _meta_stamp()
         self._index = IdMapIndex.load(str(MEMORY_INDEX_FILE))
         with open(MEMORY_META_FILE, "r", encoding="utf-8") as f:
             state = json.load(f)
@@ -179,6 +206,7 @@ class VectorStoreManager:
         self._id_to_u64 = {mid: int(handle) for mid, handle in state.get("id_to_u64", [])}
         self._u64_to_id = {int(handle): mid for mid, handle in self._id_to_u64.items()}
         self._next_u64 = int(state.get("next_u64", 0))
+        self._loaded_stamp = stamp
 
     def _persist(self) -> None:
         if self.use_local_fallback or self._index is None:
@@ -189,8 +217,50 @@ class VectorStoreManager:
             "id_to_u64": list(self._id_to_u64.items()),
             "next_u64": self._next_u64,
         }
-        with open(MEMORY_META_FILE, "w", encoding="utf-8") as f:
+        tmp = MEMORY_META_FILE.with_name(f"{MEMORY_META_FILE.name}.{os.getpid()}.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, MEMORY_META_FILE)
+        self._loaded_stamp = _meta_stamp()
+
+    @contextmanager
+    def _disk_lock(self, *, shared: bool = False):
+        if fcntl is None:
+            yield
+            return
+        with open(MEMORY_LOCK_FILE, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+    def _refresh_from_disk(self) -> None:
+        """Pick up writes made by another process since this one last loaded or persisted."""
+        if self.use_local_fallback or not getattr(self, "_synced_with_disk", False):
+            return
+        stamp = _meta_stamp()
+        if stamp is None or stamp == self._loaded_stamp or not MEMORY_INDEX_FILE.exists():
+            return
+        try:
+            self._load_from_disk()
+            self._rebuild_content_hash_index()
+        except Exception as e:
+            logger.warning("Memory store reload failed, keeping in-process copy: %s", e)
+
+    def _synced_read(self) -> None:
+        if getattr(self, "_synced_with_disk", False) and _meta_stamp() != self._loaded_stamp:
+            with self._disk_lock(shared=True):
+                self._refresh_from_disk()
+
+    @contextmanager
+    def _synced_write(self):
+        if not getattr(self, "_synced_with_disk", False):
+            yield
+            return
+        with self._disk_lock():
+            self._refresh_from_disk()
+            yield
 
     def _issue_handle(self) -> int:
         self._next_u64 += 1
@@ -206,6 +276,8 @@ class VectorStoreManager:
 
     def find_by_content_hash(self, content: str) -> Optional[str]:
         self._ensure_instance_state()
+        if not self.use_local_fallback:
+            self._synced_read()
         return self._content_hash_index.get(_content_hash(content))
 
     def _ensure_instance_state(self) -> None:
@@ -461,7 +533,8 @@ class VectorStoreManager:
             return memory_id
 
         try:
-            self._add_to_index(memory_id, text, metadata)
+            with self._synced_write():
+                self._add_to_index(memory_id, text, metadata)
             logger.info("Memory added (TurboVec): %s...", text[:50])
             return memory_id
         except Exception as e:
@@ -475,6 +548,7 @@ class VectorStoreManager:
         if self.use_local_fallback:
             return self._search_local(query, k)
 
+        self._synced_read()
         if not self._memories:
             return []
 
@@ -540,6 +614,7 @@ class VectorStoreManager:
             self._load_json_cache()
             return list(self._json_cache)
 
+        self._synced_read()
         return [
             {"id": memory_id, "content": data["content"], "metadata": data.get("metadata", {})}
             for memory_id, data in self._memories.items()
@@ -593,9 +668,10 @@ class VectorStoreManager:
             return False
 
         try:
-            removed = self._remove_from_index(memory_id)
-            if removed:
-                self._persist()
+            with self._synced_write():
+                removed = self._remove_from_index(memory_id)
+                if removed:
+                    self._persist()
             return removed
         except Exception as e:
             logger.error("Failed to delete memory: %s", e)
@@ -615,12 +691,12 @@ class VectorStoreManager:
                 _invalidate_graph_snapshots()
             return found
 
-        if memory_id not in self._memories:
-            logger.warning("update_memory_metadata: id not found: %s", memory_id)
-            return False
-
-        self._memories[memory_id].setdefault("metadata", {}).update(metadata_patch)
-        self._persist()
+        with self._synced_write():
+            if memory_id not in self._memories:
+                logger.warning("update_memory_metadata: id not found: %s", memory_id)
+                return False
+            self._memories[memory_id].setdefault("metadata", {}).update(metadata_patch)
+            self._persist()
         _invalidate_graph_snapshots()
         return True
 
@@ -632,13 +708,14 @@ class VectorStoreManager:
             return True
 
         try:
-            self._index = IdMapIndex(dim=self.embedding_dim, bit_width=DEFAULT_BIT_WIDTH)
-            self._memories = {}
-            self._id_to_u64 = {}
-            self._u64_to_id = {}
-            self._next_u64 = 0
-            self._content_hash_index = {}
-            self._persist()
+            with self._synced_write():
+                self._index = IdMapIndex(dim=self.embedding_dim, bit_width=DEFAULT_BIT_WIDTH)
+                self._memories = {}
+                self._id_to_u64 = {}
+                self._u64_to_id = {}
+                self._next_u64 = 0
+                self._content_hash_index = {}
+                self._persist()
             _invalidate_graph_snapshots()
             return True
         except Exception as e:

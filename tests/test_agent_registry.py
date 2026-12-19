@@ -19,6 +19,16 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertIn("test_agent", ids)
         registry.reset()
 
+    def test_register_get_and_missing(self):
+        registry = AgentRegistry()
+        registry.reset()
+        registry.register("a1", lambda key: {"name": "TestAgent"}, "Bundle 1", ["cap1"])
+        self.assertTrue(registry.has("a1"))
+        self.assertEqual(registry.get("a1")["name"], "TestAgent")
+        with self.assertRaises(KeyError):
+            registry.get("nonexistent")
+        registry.reset()
+
 
 if __name__ == "__main__":
     unittest.main()

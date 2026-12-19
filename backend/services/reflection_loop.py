@@ -75,7 +75,7 @@ def _build_reflection(trace: Dict[str, Any]) -> Dict[str, Any]:
     metadata = trace.get("metadata") or {}
     events = trace.get("events") or []
     status = str(trace.get("status") or "unknown")
-    completed_agents = metadata.get("completed_agents") or []
+    tools_used = metadata.get("tools_used") or []
     memory_hit_count = int(metadata.get("memory_hit_count") or 0)
     error = str(trace.get("error") or "")
     final_response = str(trace.get("final_response") or "")
@@ -87,8 +87,8 @@ def _build_reflection(trace: Dict[str, Any]) -> Dict[str, Any]:
         lessons.append(f"失败任务需要保留错误原因：{_trim(error, 300) or '未知错误'}")
     if memory_hit_count:
         lessons.append(f"本次任务使用了 {memory_hit_count} 条长期记忆，可继续跟踪这些记忆是否真的有帮助。")
-    if completed_agents:
-        lessons.append(f"参与 Agent：{', '.join(str(agent) for agent in completed_agents[:6])}")
+    if tools_used:
+        lessons.append(f"调用工具：{', '.join(str(tool) for tool in tools_used[:6])}")
     if not lessons:
         lessons.append("任务完成，无明显失败信号；保留短摘要供后续相似任务检索。")
 
@@ -107,7 +107,7 @@ def _build_reflection(trace: Dict[str, Any]) -> Dict[str, Any]:
         "summary": summary,
         "lessons": lessons,
         "memory_content": memory_content,
-        "completed_agents": completed_agents,
+        "tools_used": tools_used,
         "memory_hit_count": memory_hit_count,
         "event_count": len(events),
     }

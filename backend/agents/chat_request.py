@@ -1,14 +1,10 @@
-"""Unified chat / multi-agent request models (LangGraph entry)."""
+"""Main-chat request models. One request is one DeepSeek Harness turn."""
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
-
-
-GraphHint = Literal["auto", "orchestrator", "planning", "chat"]
-ChatMode = Literal["multi"]
 
 
 class ChatMessage(BaseModel):
@@ -96,9 +92,8 @@ class ChatRequest(BaseModel):
     input: Optional[str] = None
     preferences: ChatPreferences = Field(default_factory=ChatPreferences)
     workspace_context: WorkspaceContext = Field(default_factory=WorkspaceContext)
-    agent_id: Optional[str] = None
-    graph_hint: GraphHint = "auto"
-    mode: ChatMode = "multi"
+    # Composer capability id. It only picks this turn's tool set.
+    capability: Optional[str] = None
     thread_id: Optional[str] = None
     stream: bool = True
 
@@ -109,26 +104,3 @@ class ChatRequest(BaseModel):
             if msg.role == "user" and msg.content.strip():
                 return msg.content.strip()
         return ""
-
-    @classmethod
-    def from_legacy_multi(cls, raw: dict) -> "ChatRequest":
-        return cls(
-            input=str(raw.get("input") or ""),
-            agent_id=raw.get("agent_id"),
-            mode="multi",
-            preferences=ChatPreferences.from_camel(raw.get("preferences")),
-            thread_id=raw.get("thread_id"),
-        )
-
-    @classmethod
-    def from_legacy_direct(cls, raw: dict) -> "ChatRequest":
-        messages = [
-            ChatMessage(role=str(m.get("role") or "user"), content=str(m.get("content") or ""))
-            for m in (raw.get("messages") or [])
-        ]
-        return cls(
-            messages=messages,
-            mode="multi",
-            preferences=ChatPreferences.from_camel(raw.get("preferences")),
-            thread_id=raw.get("thread_id"),
-        )

@@ -7,9 +7,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from openai import OpenAI
-
-from core.llm_provider import resolve_vision_credentials
+from core.dsh_runtime import complete_text, run_vision_completion
+from core.llm_provider import LLMAccessError, deepseek_vision_model
 from utils.logger import setup_logger
 
 logger = setup_logger("agent_s.planner")
@@ -64,12 +63,10 @@ def _plan_next_action_sync(
     page_digest: Optional[Dict[str, Any]] = None,
     bootstrap_query: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], str]:
-    pid, model, key, cfg = resolve_vision_credentials()
-    if not key:
-        return (
-            {"action": "fail", "reason": "未配置视觉 LLM API Key"},
-            "缺少 API Key",
-        )
+    if not deepseek_vision_model():
+        from core.dsh_runtime import VISION_UNAVAILABLE
+
+        return {"action": "fail", "reason": VISION_UNAVAILABLE}, "缺少视觉模型"
 
     b64 = base64.b64encode(screenshot_png).decode("ascii")
     hist_lines = []
@@ -106,23 +103,10 @@ def _plan_next_action_sync(
         "请根据截图输出下一步动作 JSON。"
     )
 
-    client = OpenAI(api_key=key, base_url=cfg.base_url)
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": _PLANNER_SYSTEM},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                    {"type": "text", "text": user_text},
-                ],
-            },
-        ],
-        max_tokens=512,
-        temperature=0.2,
-    )
-    raw = resp.choices[0].message.content or ""
+    try:
+        raw = run_vision_completion(user_text, [f"data:image/png;base64,{b64}"], system_prompt=_PLANNER_SYSTEM)
+    except LLMAccessError as exc:
+        return {"action": "fail", "reason": exc.safe_message}, "视觉模型不可用"
     action = _extract_json_object(raw) or {"action": "wait", "ms": 1500}
     plan = f"{action.get('action', '?')}"
     if action.get("target"):
@@ -160,24 +144,11 @@ async def plan_next_action(
 
 def _reflect_step_sync(*, goal: str, plan: str, result: Dict[str, Any]) -> str:
     try:
-        pid, model, key, cfg = resolve_vision_credentials()
-        if not key:
-            return ""
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
         payload = json.dumps(
             {"goal": goal, "plan": plan, "result": result},
             ensure_ascii=False,
         )
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _REFLECTION_SYSTEM},
-                {"role": "user", "content": payload},
-            ],
-            max_tokens=256,
-            temperature=0.3,
-        )
-        return (resp.choices[0].message.content or "").strip()
+        return complete_text(payload, system_prompt=_REFLECTION_SYSTEM)
     except Exception as exc:
         logger.warning("Reflection failed: %s", exc)
         return ""

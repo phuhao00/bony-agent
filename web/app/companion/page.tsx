@@ -69,17 +69,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-type MultiAgentTraceEvent = {
+type ChatStreamEvent = {
   type: string;
-  next_agent?: string;
-  agent_id?: string;
-  guidance?: string;
   content?: string;
   response?: string;
   provider?: string;
   model?: string;
   trace_id?: string;
-  completed_agents?: string[];
   detail?: string;
   media_url?: string;
 };
@@ -106,7 +102,7 @@ type CompanionStatePayload = {
 
 const parseSseChunk = (
   chunk: string,
-  onEvent: (event: MultiAgentTraceEvent) => void,
+  onEvent: (event: ChatStreamEvent) => void,
 ) => {
   const blocks = chunk.split("\n\n");
   const rest = blocks.pop() || "";
@@ -117,7 +113,7 @@ const parseSseChunk = (
       .filter((line) => line.startsWith("data: "))
       .map((line) => line.slice(6));
     if (!dataLines.length) continue;
-    let parsed: MultiAgentTraceEvent;
+    let parsed: ChatStreamEvent;
     try {
       parsed = JSON.parse(dataLines.join("\n"));
     } catch {
@@ -281,9 +277,6 @@ export default function CompanionPage() {
       const minAnimationMs = 900;
       const [stateData] = await Promise.all([
         fetch("/api/companion/state")
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch("/api/multi-agent")
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
         new Promise<void>((resolve) => {
@@ -581,13 +574,12 @@ export default function CompanionPage() {
     );
 
     try {
-      const response = await fetch("/api/multi-agent/stream", {
+      const response = await fetch("/api/agent/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           input: userText,
           messages: [{ role: "user", content: userText }],
-          agent_id: undefined,
         }),
         signal: streamAbortCtrl.signal,
       });
@@ -621,31 +613,10 @@ export default function CompanionPage() {
         buffer = parseSseChunk(buffer, (event) => {
           if (event.type === "metadata") {
             setTraceInfo(
-              [event.agent_id, event.model || event.provider, event.trace_id]
+              [event.model || event.provider, event.trace_id]
                 .filter(Boolean)
                 .join(" · "),
             );
-            return;
-          }
-
-          if (event.type === "decision") {
-            updateAssistantMessage(
-              assistantId,
-              `正在分析请求，路由到最合适的 Agent...`,
-            );
-            return;
-          }
-
-          if (event.type === "agent_result") {
-            const content = event.content || "";
-            allStreamedText += "\n" + content;
-            if (event.media_url) {
-              setMediaUrl(event.media_url);
-            } else {
-              const fromText = extractCompanionMediaUrlFromText(content);
-              if (fromText) setMediaUrl(fromText);
-            }
-            updateAssistantMessage(assistantId, content || `Agent 已就绪`);
             return;
           }
 

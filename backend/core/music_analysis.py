@@ -246,6 +246,10 @@ def parse_music_request(params: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def compose_music(params: Dict[str, Any], provider_name: Optional[str] = None) -> Dict[str, Any]:
+    from core.llm_provider import get_provider_id
+
+    if get_provider_id() == "deepseek":
+        raise ValueError("音乐生成失败：当前接入不支持音乐生成，没有生成音频。")
     parsed = parse_music_request(params)
     provider = get_music_provider(provider_name)
     result = provider.generate(

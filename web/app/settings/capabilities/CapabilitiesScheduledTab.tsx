@@ -7,7 +7,6 @@ type ScheduleType = "cron" | "interval";
 export type SchedulerContentType = "image" | "video" | "article" | "agent";
 
 interface AgentJobConfig {
-  multi_agent?: boolean;
   skills_context?: string;
   mcp_context?: string;
   online_search_mode?: string;
@@ -77,7 +76,7 @@ const CONTENT_TYPE_META: Record<
   agent: {
     emoji: "🤖",
     label: "Agent 编排任务",
-    hint: "多 Agent / MCP / 工具由编排器自主选择，可选执行后发文",
+    hint: "一次 DeepSeek Harness 回合，由模型在受限工具集（含已启用 MCP）里选工具，可选执行后发文",
   },
 };
 
@@ -108,7 +107,6 @@ function jobToForm(job: SchedulerJobRow) {
         ? ("minutes" as const)
         : ("hours" as const),
     enabled: job.enabled !== false,
-    multi_agent: ac.multi_agent !== false,
     skills_context: ac.skills_context || "",
     mcp_context: ac.mcp_context || "",
     online_search_mode: ac.online_search_mode || "smart",
@@ -134,7 +132,6 @@ export function emptyForm() {
     interval_minutes_raw: "",
     intervalGranularity: "hours" as "hours" | "minutes",
     enabled: true,
-    multi_agent: true,
     skills_context: "",
     mcp_context: "",
     online_search_mode: "smart",
@@ -168,7 +165,6 @@ function buildPayload(form: ScheduledTaskFormValues): Record<string, unknown> {
 
   if (form.content_type === "agent") {
     const ac: AgentJobConfig = {
-      multi_agent: form.multi_agent,
       skills_context: form.skills_context.trim() || undefined,
       mcp_context: form.mcp_context.trim() || undefined,
       online_search_mode: form.online_search_mode,
@@ -386,18 +382,6 @@ function JobEditorModal(props: {
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--label-secondary)]">
                 Agent 与环境
               </p>
-              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[color:var(--foreground)]">
-                <input
-                  type="checkbox"
-                  checked={form.multi_agent}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, multi_agent: e.target.checked }))
-                  }
-                  className="rounded border-[color:var(--separator)]"
-                />
-                启用多 Agent 编排（关掉则仅用 Media Agent）
-              </label>
-
               <div className="space-y-1">
                 <label className="text-[11px] text-[color:var(--label-secondary)]">
                   技能 / 能力倾向（可选）

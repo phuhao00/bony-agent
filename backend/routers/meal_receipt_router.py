@@ -562,46 +562,22 @@ def _norm_amount(raw) -> Optional[float]:
 
 def recognize_receipt(image_path: str) -> dict:
     """识别餐费票据，返回 {ok, date, amount, currency, merchant, confidence, model, raw, error}"""
-    from openai import OpenAI
-    from core.llm_provider import (
-        get_provider_id, get_api_key, get_provider_config,
-        get_vision_model, is_vision_capable_model, default_vision_model_for_provider,
-    )
-
-    provider_id = get_provider_id()
-    key = get_api_key(provider_id)
-    if not key:
-        return {"ok": False, "error": "视觉模型 API Key 未配置（请在「设置·模型」中配置当前 provider 的 Key）"}
+    from core.dsh_runtime import run_vision_completion
+    from core.llm_provider import LLMAccessError, deepseek_vision_model
 
     p = Path(image_path)
     if not p.exists():
         return {"ok": False, "error": f"图片不存在：{image_path}"}
 
     try:
-        cfg = get_provider_config()
-        model = get_vision_model(provider_id)
-        if not is_vision_capable_model(model):
-            model = default_vision_model_for_provider(provider_id)
-
+        model = deepseek_vision_model()
         mime = _MIME.get(p.suffix.lower(), "image/jpeg")
         b64 = base64.b64encode(p.read_bytes()).decode()
-        data_uri = f"data:{mime};base64,{b64}"
-
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                    {"type": "text", "text": _VISION_PROMPT},
-                ],
-            }],
-            max_tokens=500,
-            temperature=0,
-        )
-        raw = resp.choices[0].message.content or ""
-        logger.info(f"[meal] vision provider={provider_id} model={model} raw={raw[:120]!r}")
+        try:
+            raw = run_vision_completion(_VISION_PROMPT, [f"data:{mime};base64,{b64}"])
+        except LLMAccessError as exc:
+            return {"ok": False, "error": exc.safe_message}
+        logger.info(f"[meal] vision model={model} raw={raw[:120]!r}")
 
         parsed = _parse_json(raw)
         amount = _norm_amount(parsed.get("amount"))

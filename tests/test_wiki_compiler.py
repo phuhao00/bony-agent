@@ -55,11 +55,11 @@ class TestWikiCompiler(unittest.TestCase):
         wiki_dir = self.make_wiki_dir()
         trace = {
             "id": "trace-123",
-            "kind": "multi_agent",
+            "kind": "harness_turn",
             "status": "completed",
             "input": "生成小红书脚本",
             "final_response": "脚本已生成。",
-            "metadata": {"completed_agents": ["copywriter_agent"], "platform": "xiaohongshu"},
+            "metadata": {"tools_used": ["generate_script"], "platform": "xiaohongshu"},
             "events": [{"timestamp": "2026-05-06T00:00:00Z", "type": "tool_call", "name": "generate_script"}],
         }
 
@@ -72,7 +72,7 @@ class TestWikiCompiler(unittest.TestCase):
         page = wiki_compiler.read_page(page_id, wiki_dir=wiki_dir)
         self.assertTrue(page["success"])
         self.assertIn("Source hash", page["content"])
-        self.assertIn("copywriter_agent", page["content"])
+        self.assertIn("generate_script", page["content"])
 
         graph = wiki_compiler.build_graph(wiki_dir=wiki_dir)
         self.assertGreaterEqual(len(graph["nodes"]), 4)

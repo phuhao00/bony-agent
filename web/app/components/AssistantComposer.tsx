@@ -46,8 +46,7 @@ export function AssistantComposer({
         body: JSON.stringify({
           input: text,
           messages: [{ role: "user", content: text }],
-          agent_id: agentId,
-          mode: "multi",
+          capability: agentId,
         }),
       });
       if (!response.ok || !response.body) {

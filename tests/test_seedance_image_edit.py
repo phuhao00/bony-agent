@@ -7,17 +7,28 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 
-def test_image_edit_catalog_is_deepseek_text_only():
+def test_image_edit_catalog_includes_wanx_and_seedance():
     from core.media_models import get_all_media_models, get_current_media_model
 
     models = get_all_media_models()["image_edit"]
     ids = {m["id"] for m in models}
-    assert ids == {"deepseek/text-only"}
-    assert "seedance/gpt-image-2-image-to-image" not in ids
-    with patch.dict(os.environ, {"LLM_PROVIDER": "alibaba"}):
-        selected = get_current_media_model("image_edit")
-    assert selected["id"] == "deepseek/text-only"
-    assert "万相" not in selected["name"]
+    assert "alibaba/wanx2.1-imageedit" in ids
+    assert "seedance/gpt-image-2-image-to-image" in ids
+    with patch.dict(
+        os.environ,
+        {
+            "LLM_PROVIDER": "deepseek",
+            "LLM_VISION_MODEL": "",
+            "DEEPSEEK_BASE_URL": "http://127.0.0.1:18888/v1",
+            "SEEDANCE_API_KEY": "sk-seed",
+            "ALIBABA_API_KEY": "",
+            "DASHSCOPE_API_KEY": "",
+        },
+    ):
+        with patch("core.media_models._load_config", return_value={}):
+            selected = get_current_media_model("image_edit")
+    assert selected["id"] == "seedance/gpt-image-2-image-to-image"
+    assert selected["available"] is True
 
 
 def test_edit_via_seedance_missing_key():

@@ -1,24 +1,22 @@
 "use client";
 
-import {
-  filterChatCapabilities,
-  getChatCapability,
-  type ChatCapability,
-} from "@/lib/chat-capabilities";
+import type { ChatCapability } from "@/lib/chat-capabilities";
+import { Blocks, Smile } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 type ChatCapabilityBarProps = {
   activeId: string | null;
   companionOn: boolean;
   companionName: string;
+  empty: boolean;
   menuOpen: boolean;
-  slashQuery: string;
+  items: ChatCapability[];
   highlightIndex: number;
   busy: boolean;
   fillOnPick: boolean;
   t: (key: string, vars?: Record<string, string | number>) => string;
   onPick: (id: string, fillPrompt: boolean) => void;
-  onClear: () => void;
+  onDismiss: () => void;
   onToggleCompanion: () => void;
   onOpenMenu: () => void;
   onHighlight: (index: number) => void;
@@ -28,21 +26,21 @@ export default function ChatCapabilityBar({
   activeId,
   companionOn,
   companionName,
+  empty,
   menuOpen,
-  slashQuery,
+  items,
   highlightIndex,
   busy,
   fillOnPick,
   t,
   onPick,
-  onClear,
+  onDismiss,
   onToggleCompanion,
   onOpenMenu,
   onHighlight,
 }: ChatCapabilityBarProps) {
-  const active = getChatCapability(activeId);
-  const items = filterChatCapabilities(menuOpen && slashQuery ? slashQuery : "", (key) => t(key));
   const listRef = useRef<HTMLUListElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const safeIndex = items.length === 0 ? 0 : Math.min(highlightIndex, items.length - 1);
 
   useEffect(() => {
@@ -51,63 +49,52 @@ export default function ChatCapabilityBar({
     node?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, safeIndex, items.length]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!triggerRef.current?.contains(target) && !target.closest("textarea, #chat-capabilities")) onDismiss();
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menuOpen, onDismiss]);
+
+  const invokeLabel = activeId ? t("chat.capabilityChange") : t("chat.capabilityInvoke");
+  const companionLabel = companionOn
+    ? t("chat.companionActive", { name: companionName })
+    : t("chat.companionInvoke");
   return (
-    <div className="relative px-3 pb-1 pt-2 sm:px-4">
-      <div className="flex min-w-0 items-center gap-2">
-        {active ? (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="min-w-0 truncate rounded-full bg-[var(--nav-active-fill)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--foreground)]">
-              {t("chat.capabilityActive", { name: t(active.labelKey) })}
-            </span>
-            <button
-              type="button"
-              onClick={onOpenMenu}
-              className="shrink-0 rounded-full border border-[color:var(--separator-subtle)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--label-secondary)] hover:text-[color:var(--foreground)]"
-            >
-              {t("chat.capabilityChange")}
-            </button>
-            <button
-              type="button"
-              onClick={onClear}
-              className="shrink-0 rounded-full px-2 py-1 text-[12px] font-medium text-[color:var(--label-secondary)] underline-offset-2 hover:text-[color:var(--foreground)] hover:underline"
-            >
-              {t("chat.capabilityClear")}
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenMenu}
-            className="shrink-0 rounded-full border border-[color:var(--separator-subtle)] bg-[var(--page-canvas)] px-3 py-1 text-[12px] font-medium text-[color:var(--foreground)] hover:bg-[var(--nav-active-fill)]"
-          >
-            {t("chat.capabilityInvoke")}
-          </button>
-        )}
-        {busy ? (
-          <span className="min-w-0 truncate text-[12px] text-[color:var(--label-secondary)]">
-            {t("chat.inputLocked")}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          onClick={onToggleCompanion}
-          aria-pressed={companionOn}
-          className={`ml-auto flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium ${
-            companionOn
-              ? "border-[color:var(--accent)] bg-[var(--nav-active-fill)] text-[color:var(--foreground)]"
-              : "border-[color:var(--separator-subtle)] text-[color:var(--label-secondary)] hover:text-[color:var(--foreground)]"
-          }`}
-        >
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[color:var(--accent)] text-[10px] font-semibold text-white">
-            {(companionName || t("chat.companionFallbackName")).slice(0, 1)}
-          </span>
-          {t("chat.companionInvoke")}
-        </button>
-      </div>
+    <>
+      <button
+        type="button"
+        ref={triggerRef}
+        onClick={onOpenMenu}
+        disabled={busy}
+        aria-label={invokeLabel}
+        title={invokeLabel + " (/)"}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? "chat-capabilities" : undefined}
+        aria-haspopup="listbox"
+        className="chat-control"
+      >
+        <Blocks className="size-[17px]" aria-hidden />
+        <span>{invokeLabel}</span>
+      </button>
+      <button
+        type="button"
+        onClick={onToggleCompanion}
+        aria-label={companionLabel}
+        title={companionLabel}
+        aria-pressed={companionOn}
+        className="chat-control"
+      >
+        <Smile className="size-[18px]" aria-hidden />
+        <span>{t("chat.companionInvoke")}</span>
+      </button>
 
       {menuOpen ? (
-        <div className="absolute bottom-full left-3 right-3 z-30 mb-2 max-h-[min(16rem,40vh)] overflow-y-auto rounded-2xl border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] p-2 text-[color:var(--foreground)] shadow-lg sm:left-4 sm:right-4">
-          <p className="px-2 py-1 text-[11px] font-medium text-[color:var(--label-secondary)]">
+        <div id="chat-capabilities" className={`popover-surface absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-2xl p-2 ${empty ? "top-full mt-2 max-h-[min(16rem,32dvh)]" : "bottom-full mb-2 max-h-[min(18rem,42dvh)]"}`}>
+          <p className="px-2 py-1 text-xs text-[color:var(--chat-muted)]">
             {t("chat.capabilityMenuHint")}
           </p>
           {items.length === 0 ? (
@@ -115,7 +102,7 @@ export default function ChatCapabilityBar({
               {t("chat.capabilitySlashEmpty")}
             </p>
           ) : (
-            <ul ref={listRef} role="listbox" aria-label={t("chat.capabilityInvoke")} className="grid gap-0.5">
+            <ul id="chat-capability-options" ref={listRef} role="listbox" aria-label={t("chat.capabilityInvoke")} className="grid gap-0.5">
               {items.map((item, index) => (
                 <li key={item.id}>
                   <CapabilityOption
@@ -131,7 +118,7 @@ export default function ChatCapabilityBar({
           )}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -152,16 +139,19 @@ function CapabilityOption({
     <button
       type="button"
       role="option"
+      id={`chat-option-${item.id}`}
       aria-selected={active}
       data-active={active ? "true" : "false"}
-      onMouseEnter={onHover}
+      onMouseDown={(event) => event.preventDefault()}
+      onMouseMove={onHover}
+      onFocus={onHover}
       onClick={onPick}
-      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] text-[color:var(--foreground)] ${
-        active ? "bg-[var(--nav-active-fill)]" : "hover:bg-[var(--nav-active-fill)]"
+      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-sm text-[color:var(--foreground)] ${
+        active ? "bg-[color:var(--chat-tint)]" : "hover:bg-[var(--nav-active-fill)]"
       }`}
     >
       <span>{label}</span>
-      <span className="text-[11px] text-[color:var(--label-secondary)]">/{item.id}</span>
+      <span className="text-xs text-[color:var(--chat-muted)]">/{item.id}</span>
     </button>
   );
 }

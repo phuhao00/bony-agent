@@ -3,6 +3,7 @@
 import type { ChatMessage } from "@/lib/chat-message";
 import {
   clearMainChatSession,
+  newMainChatThreadId,
   readMainChatSession,
   writeMainChatSession,
 } from "@/lib/chat-session-storage";
@@ -26,6 +27,11 @@ type ChatSessionContextValue = {
   clearSession: () => void;
   /** Increments whenever clearSession runs; use to reset page-local chat UI. */
   sessionEpoch: number;
+  /**
+   * Conversation id for the next turn. Created on the first send after a new
+   * conversation and kept across reloads, so turns continue one Harness session.
+   */
+  ensureThreadId: () => string;
   hydrated: boolean;
   isLoading: boolean;
   setIsLoading: Dispatch<SetStateAction<boolean>>;
@@ -42,15 +48,27 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   const [hydrated, setHydrated] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const threadIdRef = useRef("");
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // SSR-safe: start empty (matches the server render), restore after mount.
   useEffect(() => {
-    const saved = readMainChatSession();
-    if (saved) {
-      setMessages(saved.messages);
-      setInput(saved.input);
-    }
-    setHydrated(true);
+    queueMicrotask(() => {
+      const saved = readMainChatSession();
+      if (saved) {
+        setMessages(saved.messages);
+        setInput(saved.input);
+        // A snapshot without an id predates native sessions; the next send starts a new one.
+        threadIdRef.current = saved.threadId || "";
+      }
+      setHydrated(true);
+    });
+  }, []);
+
+  const ensureThreadId = useCallback(() => {
+    // Sending always adds a message, so the debounced save below persists the new id.
+    if (!threadIdRef.current) threadIdRef.current = newMainChatThreadId();
+    return threadIdRef.current;
   }, []);
 
   useEffect(() => {
@@ -65,6 +83,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         messages,
         input,
         updatedAt: new Date().toISOString(),
+        threadId: threadIdRef.current || undefined,
       });
     }, 300);
     return () => {
@@ -84,6 +103,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     setIsLoading(false);
     setMessages([]);
     setInput("");
+    threadIdRef.current = "";
     clearMainChatSession();
     setSessionEpoch((epoch) => epoch + 1);
   }, []);
@@ -97,6 +117,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         setInput,
         clearSession,
         sessionEpoch,
+        ensureThreadId,
         hydrated,
         isLoading,
         setIsLoading,

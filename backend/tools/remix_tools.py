@@ -14,7 +14,6 @@ from utils.logger import setup_logger
 
 from tools.media_common import (
     OUTPUT_DIR, TEMP_DIR, load_media_registry, save_media_registry,
-    create_zhipu_client,
     get_video_duration
 )
 from tools.video_tools import generate_video_internal
@@ -118,9 +117,11 @@ def remix_videos(
         return f"❌ 混剪失败: {str(e)}"
 
 
-def analyze_image_content(client: Any, image_path: str) -> str:
-    """使用GLM-4V视觉模型分析图片内容"""
+def analyze_image_content(image_path: str) -> str:
+    """用 Harness 视觉模型分析图片内容"""
     try:
+        from core.dsh_runtime import run_vision_completion
+
         with open(image_path, "rb") as f:
             image_data = base64.b64encode(f.read()).decode('utf-8')
         
@@ -130,24 +131,16 @@ def analyze_image_content(client: Any, image_path: str) -> str:
             '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp'
         }.get(ext, 'image/jpeg')
         
-        response = client.chat.completions.create(
-            model="glm-4v-plus",
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_data}"}},
-                    {"type": "text", "text": "请详细描述这张图片的内容...（略）"}
-                ]
-            }],
-            max_tokens=500
+        return run_vision_completion(
+            "请详细描述这张图片的内容：主体、场景、色调、动作和可用于视频创作的元素。",
+            [f"data:{mime_type};base64,{image_data}"],
         )
-        return response.choices[0].message.content
     except Exception as e:
         logger.error(f"Image analysis failed: {e}")
         return f"图片 {os.path.basename(image_path)}"
 
 
-def generate_fusion_prompt(client: Any, material_analyses: List[Dict], user_prompt: str = "") -> Dict:
+def generate_fusion_prompt(material_analyses: List[Dict], user_prompt: str = "") -> Dict:
     """使用LLM生成融合所有素材的统一视频提示词"""
     materials_desc = "\n".join([f"素材{i+1}: {m['description']}" for i, m in enumerate(material_analyses)])
     prompt = f"""你是一位专业的AI视频创意导演。请根据以下素材分析，创作一个融合所有素材元素的视频描述。
@@ -161,12 +154,9 @@ def generate_fusion_prompt(client: Any, material_analyses: List[Dict], user_prom
 请生成JSON格式，包含 title, style, fusion_prompt, narrative。不要markdown标记。"""
 
     try:
-        response = client.chat.completions.create(
-            model="glm-4-plus",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=1500
-        )
-        content = response.choices[0].message.content.strip().replace("```json", "").replace("```", "")
+        from core.dsh_runtime import complete_text
+
+        content = complete_text(prompt).replace("```json", "").replace("```", "")
         return json.loads(content)
     except Exception as e:
         logger.error(f"Fusion prompt generation failed: {e}")
@@ -178,17 +168,17 @@ def generate_fusion_prompt(client: Any, material_analyses: List[Dict], user_prom
         }
 
 
-def generate_remix_script(client: Any, material_analyses: List[Dict], user_prompt: str = "") -> Dict:
+def generate_remix_script(material_analyses: List[Dict], user_prompt: str = "") -> Dict:
     """使用LLM生成智能混剪脚本"""
     materials_desc = "\n".join([f"素材{i+1}: {m['description']}" for i, m in enumerate(material_analyses)])
-    prompt = f"""请生成JSON格式的剪辑脚本，包含 title, style, segments, overall_narrative。不要markdown标记。"""
+    prompt = (
+        f"素材：\n{materials_desc}\n\n用户需求：{user_prompt or '创建一个有创意的混剪视频'}\n\n"
+        "请生成JSON格式的剪辑脚本，包含 title, style, segments, overall_narrative。不要markdown标记。"
+    )
     try:
-        response = client.chat.completions.create(
-            model="glm-4-plus",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=2000
-        )
-        content = response.choices[0].message.content.strip().replace("```json", "").replace("```", "")
+        from core.dsh_runtime import complete_text
+
+        content = complete_text(prompt).replace("```json", "").replace("```", "")
         return json.loads(content)
     except Exception:
         return {"title": "AI混剪视频", "segments": []}
@@ -218,10 +208,6 @@ def ai_remix_videos(
     asr_language: str = "zh"
 ) -> Dict:
     """AI智能混剪"""
-    api_key = os.getenv("ZHIPUAI_API_KEY")
-    if not api_key: return {"success": False, "error": "未设置 ZHIPUAI_API_KEY"}
-    
-    client = create_zhipu_client(api_key)
     valid_files = [{"path": fp, "type": "image" if os.path.splitext(fp)[1] in ['.jpg','.png'] else "video"} 
                    for fp in file_paths if os.path.exists(fp)]
     
@@ -232,14 +218,14 @@ def ai_remix_videos(
     # 1. 分析
     material_analyses = []
     for m in valid_files:
-        desc = analyze_image_content(client, m["path"]) if m["type"] == "image" else f"视频: {os.path.basename(m['path'])}"
+        desc = analyze_image_content(m["path"]) if m["type"] == "image" else f"视频: {os.path.basename(m['path'])}"
         material_analyses.append({**m, "description": desc})
     
     video_path = None
     
     # 2. 生成视频
     if fusion_mode:
-        fusion = generate_fusion_prompt(client, material_analyses, user_prompt)
+        fusion = generate_fusion_prompt(material_analyses, user_prompt)
         res = generate_video_internal(prompt=fusion.get("fusion_prompt", ""))
         if res["success"]:
             video_path = res["local_path"]
@@ -248,7 +234,7 @@ def ai_remix_videos(
             
             # 准备字幕文本
             if add_subtitles and not subtitle_text:
-                result["subtitle_text"] = generate_subtitle_for_video(client, fusion.get("fusion_prompt"), fusion.get("title"))
+                result["subtitle_text"] = generate_subtitle_for_video(fusion.get("fusion_prompt"), fusion.get("title"))
         else:
             return {"success": False, "error": res.get("error")}
     else:
@@ -263,7 +249,7 @@ def ai_remix_videos(
         audio_path = None
         if add_narration:
             if not narration_text:
-                narration_text = generate_narration_script(client, "视频内容描述")
+                narration_text = generate_narration_script("视频内容描述")
             s_res = generate_speech(narration_text, narration_voice)
             if s_res["success"]: audio_path = s_res["local_path"]
             

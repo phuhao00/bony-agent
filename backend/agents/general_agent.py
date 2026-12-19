@@ -1,5 +1,6 @@
 from agents.base.bot import BaseAgent
 from agents.mcp_tools import attach_mcp_tools
+from agents.tool_wrap import as_langchain_tool
 from tools.media_tools import generate_image, generate_video, remix_videos, edit_image
 from tools.script_tools import generate_script
 from tools.copywriting_tools import generate_copywriting
@@ -48,7 +49,7 @@ def _build_agent() -> BaseAgent:
         generate_image,
         edit_image,
         generate_video,
-        remix_videos,
+        as_langchain_tool(remix_videos),
         generate_script,
         generate_copywriting,
         check_content,
@@ -58,11 +59,6 @@ def _build_agent() -> BaseAgent:
     logger.info("[general_agent] built agent_id=%s tools=%d", AGENT_ID, len(agent.tools))
     return agent
 
-
-def get_general_agent(api_key: str):
-    """返回 executor (保持向后兼容)"""
-    logger.info("[general_agent] get_general_agent() → executor")
-    return get_creative_base_agent(api_key).get_executor(api_key)
 
 
 def get_creative_base_agent(api_key: str = "") -> BaseAgent:

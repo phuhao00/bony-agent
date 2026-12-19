@@ -135,6 +135,14 @@ def load_art_direction_block(skill_id: str, *, include_excerpt: bool = False) ->
     return compact
 
 
+_UI_WEB_INTENT_RE = re.compile(
+    r"website|landing\s*page|web\s*page|web\s*comp|hero\s*section|saas|dashboard|"
+    r"ui\s*design|app\s*screen|mobile\s*app|brand\s*kit|mockup|"
+    r"落地页|官网|网页|界面|看板|移动端|品牌视觉",
+    re.IGNORECASE,
+)
+
+
 def enrich_image_prompt(
     brief: str,
     *,
@@ -143,6 +151,13 @@ def enrich_image_prompt(
     task_kind: str = "image_web",
 ) -> str:
     if not is_taste_art_direction_enabled():
+        return brief
+    if (
+        section is None
+        and skill_id is None
+        and task_kind == "image_web"
+        and not _UI_WEB_INTENT_RE.search(brief or "")
+    ):
         return brief
     sid = skill_id or pick_skill_id(task_kind)
     block = load_art_direction_block(sid)

@@ -13,10 +13,19 @@ export function readMainChatSession(): ChatSessionSnapshot | null {
       messages: parsed.messages,
       input: typeof parsed.input === "string" ? parsed.input : "",
       updatedAt: parsed.updatedAt || new Date().toISOString(),
+      threadId: typeof parsed.threadId === "string" ? parsed.threadId : undefined,
     };
   } catch {
     return null;
   }
+}
+
+export function newMainChatThreadId(): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `web-${random}`;
 }
 
 export function writeMainChatSession(snapshot: ChatSessionSnapshot): void {

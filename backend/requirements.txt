@@ -4,11 +4,7 @@ langchain
 langchain-core
 langchain-openai
 langchain-community
-langgraph
-langgraph-sdk
-langgraph-checkpoint-sqlite
 aiosqlite
-langserve[all]
 sse-starlette
 python-multipart
 python-dotenv
@@ -66,3 +62,4 @@ mcp-server-fetch
 mcp-server-git
 mcp-server-time
 claude-agent-sdk>=0.2.97
+resvg-py>=0.2.0

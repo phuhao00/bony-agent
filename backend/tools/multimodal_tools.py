@@ -318,21 +318,10 @@ def _vision_llm_refusal(text: str) -> bool:
     return any(n in s for n in needles)
 
 
-def _call_vision_llm_api(
-    path: Path,
-    languages: Optional[list],
-    vision_model: str,
-) -> str:
+def _call_vision_llm_api(path: Path, languages: Optional[list]) -> str:
     import base64
-    from openai import OpenAI
-    from core.llm_provider import get_provider_id, get_api_key, get_provider_config
+    from core.dsh_runtime import run_vision_completion
 
-    provider_id = get_provider_id()
-    key = get_api_key(provider_id)
-    if not key:
-        raise RuntimeError("视觉 LLM API Key 未配置")
-
-    cfg = get_provider_config()
     ext = path.suffix.lower()
     _MIME = {
         ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
@@ -350,68 +339,29 @@ def _call_vision_llm_api(
         names = [lang_map.get(l, l) for l in languages]
         lang_hint = f"（重点识别语言：{', '.join(names)}）"
 
-    client = OpenAI(api_key=key, base_url=cfg.base_url)
-    resp = client.chat.completions.create(
-        model=vision_model,
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-                {
-                    "type": "text",
-                    "text": (
-                        "请详细描述并提取这张图片中的所有内容，包括文字、图表、数据、符号等。"
-                        "如果有文字请完整地提取出来。"
-                        f"{lang_hint}"
-                    ),
-                },
-            ],
-        }],
-        max_tokens=2000,
+    return run_vision_completion(
+        "请详细描述并提取这张图片中的所有内容，包括文字、图表、数据、符号等。"
+        f"如果有文字请完整地提取出来。{lang_hint}",
+        [f"data:{mime};base64,{b64}"],
     )
-    return resp.choices[0].message.content or ""
 
 
 def _fallback_vision_llm(path: Path, languages: Optional[list] = None) -> str:
-    """当 OCR 服务不可用时，用视觉 LLM 直接理解图片内容。"""
+    """当 OCR 服务不可用时，用 Harness 视觉模型直接理解图片内容。"""
     try:
-        from core.llm_provider import (
-            get_provider_id,
-            get_api_key,
-            get_vision_model,
-            default_vision_model_for_provider,
-            is_vision_capable_model,
-        )
+        from core.llm_provider import LLMAccessError, deepseek_vision_model
 
-        provider_id = get_provider_id()
-        key = get_api_key(provider_id)
-        logger.debug("_fallback_vision_llm: provider=%s key_set=%s", provider_id, bool(key))
-        if not key:
-            logger.warning("_fallback_vision_llm: no API key for provider=%s, cannot process image", provider_id)
-            return "[提示] 图片内容无法提取（OCR服务未启动，视觉LLM API Key未配置）"
-
-        vision_model = get_vision_model(provider_id)
-        if not is_vision_capable_model(vision_model):
-            vision_model = default_vision_model_for_provider(provider_id)
-
+        vision_model = deepseek_vision_model()
         logger.info(
             "_fallback_vision_llm: using model=%s  path=%s  size=%d bytes",
-            vision_model, path.name, path.stat().st_size,
+            vision_model or "<none>", path.name, path.stat().st_size,
         )
-
-        text = _call_vision_llm_api(path, languages, vision_model)
-
+        try:
+            text = _call_vision_llm_api(path, languages)
+        except LLMAccessError as exc:
+            return f"[提示] 图片内容无法提取：{exc.safe_message}"
         if _vision_llm_refusal(text):
-            fallback = default_vision_model_for_provider(provider_id)
-            if fallback != vision_model:
-                logger.warning(
-                    "Vision model %s refused image (%s); retrying with %s",
-                    vision_model,
-                    path.name,
-                    fallback,
-                )
-                text = _call_vision_llm_api(path, languages, fallback)
-                vision_model = fallback
+            return f"[提示] 视觉模型 {vision_model} 没有读出图片内容。"
 
         logger.info("Vision LLM fallback OK path=%s model=%s chars=%d", path.name, vision_model, len(text))
         return f"[图片视觉理解: {path.name}  model={vision_model}]\n{text}"

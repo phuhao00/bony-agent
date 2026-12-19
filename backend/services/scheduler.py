@@ -48,7 +48,7 @@ _AGENT_SCHED_LOCK = threading.Lock()
 def _scheduler_llm_env_override(
     provider_id: Optional[str], model_id: Optional[str]
 ):
-    """临时覆盖全局 LLM 环境（与 orchestrator 图缓存键一致）。"""
+    """临时覆盖全局 LLM 环境（仅影响本次 Harness 回合）。"""
     pid = (provider_id or "").strip().lower()
     mid = (model_id or "").strip()
     prev_p = os.environ.get("LLM_PROVIDER")
@@ -95,35 +95,26 @@ def _build_agent_user_instruction(job_config: dict) -> str:
 
 
 async def _invoke_agent_scheduler_async(job_config: dict, api_key: str) -> Dict[str, Any]:
-    """执行 Agent 类定时任务（多 Agent 或单一 Media Agent）。"""
-    from langchain_core.messages import HumanMessage
-
-    from agents.orchestrator import invoke_multi_agent
+    """执行 Agent 类定时任务：一次 DeepSeek Harness 回合（受限工具集，无多 Agent 编排）。"""
+    from agents.chat_request import ChatPreferences, ChatRequest
+    from agents.chat_service import invoke_agent_chat
     from core.llm_provider import get_api_key as _gk
 
     key = api_key if api_key is not None else (_gk() or "")
     prompt = _build_agent_user_instruction(job_config)
     ac = job_config.get("agent_config") or {}
-    use_multi = ac.get("multi_agent", True)
-    if use_multi:
-        return await invoke_multi_agent(prompt, key)
-
-    from agents.bot import get_agent_executor
-
-    ex = get_agent_executor(key)
-    result = await ex.ainvoke({"messages": [HumanMessage(content=prompt)]})
-    msgs = result.get("messages") or []
-    tail = msgs[-1] if msgs else None
-    txt = str(getattr(tail, "content", "") or "") if tail is not None else ""
-    return {
-        "response": txt,
-        "completed_agents": ["media_agent"],
-        "messages": [],
-    }
+    req = ChatRequest(
+        input=prompt,
+        capability=(ac.get("capability") or "").strip() or None,
+        preferences=ChatPreferences(),
+        stream=False,
+    )
+    result = await invoke_agent_chat(req, api_key=key)
+    return {"response": str(result.get("response") or ""), "messages": []}
 
 
 def _invoke_agent_scheduler_sync(job_config: dict) -> Dict[str, Any]:
-    """在同一大锁内切换 LLM 环境并运行异步编排（供 APScheduler worker 线程使用）。"""
+    """在同一大锁内切换 LLM 环境并运行一次 Harness 回合（供 APScheduler worker 线程使用）。"""
     from core.llm_provider import get_api_key as _gk
 
     ac = job_config.get("agent_config") or {}
@@ -232,13 +223,12 @@ def _execute_job(job_config: dict):
             })
 
         elif content_type == "agent":
-            logger.info(f"⏰ Job '{job_id}' running Agent orchestration …")
+            logger.info(f"⏰ Job '{job_id}' running one Harness turn …")
             agent_payload = _invoke_agent_scheduler_sync(job_config)
             generated_content = agent_payload.get("response") or ""
-            completed = agent_payload.get("completed_agents") or []
             logger.info(
-                f"⏰ Agent job '{job_id}' finished agents=%s chars=%s",
-                completed,
+                "⏰ Agent job '%s' finished chars=%s",
+                job_id,
                 len(generated_content),
             )
 

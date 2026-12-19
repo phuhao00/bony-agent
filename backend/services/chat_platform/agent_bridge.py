@@ -50,9 +50,7 @@ def _build_chat_request(message: PlatformMessage) -> ChatRequest:
     )
     return ChatRequest(
         input=message.text.strip(),
-        agent_id=_default_agent_id(),
-        mode="multi",
-        graph_hint="auto",
+        capability=_default_agent_id() or None,
         thread_id=message.session_id,
         preferences=ChatPreferences(),
         workspace_context=workspace_ctx,
@@ -101,7 +99,6 @@ async def handle_platform_message(
         return result
 
     req = _build_chat_request(message)
-    req.agent_id = _default_agent_id()
     trace_id = create_chat_trace(req)
     req.workspace_context.trace_id = trace_id
 

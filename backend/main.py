@@ -124,7 +124,6 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Form, BackgroundTa
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from langserve import add_routes
 from pydantic import BaseModel, Field
 # Agent factories are imported lazily below at registration time to reduce startup import cost.
 from utils.logger import setup_logger
@@ -374,17 +373,6 @@ async def startup_event():
     # Restore MCP presets first so agents can bind MCP tools on first build
     await _restore_managed_mcp_presets_on_startup()
 
-    try:
-        from agents.checkpoint import setup_checkpointer
-        from agents.orchestrator import build_multi_agent_graph, clear_graph_cache
-
-        await setup_checkpointer()
-        clear_graph_cache()
-        build_multi_agent_graph()
-        logger.info("✅ Multi-agent graph pre-warmed (with checkpointer)")
-    except Exception as _e:
-        logger.warning(f"Graph pre-warm skipped: {_e}")
-
     # 初始化平台连接 (异步运行)
     logger.info("🔌 Initializing platform connectors...")
     import asyncio
@@ -428,139 +416,20 @@ async def shutdown_event():
         logger.info("🧠 DeepSeek Harness runtime closed")
     except Exception as _dsh_close_err:
         logger.warning("DeepSeek Harness shutdown skipped: %s", _dsh_close_err)
-    try:
-        from agents.checkpoint import shutdown_checkpointer
-
-        await shutdown_checkpointer()
-    except Exception as exc:
-        logger.warning("Checkpointer shutdown skipped: %s", exc)
 
 if not api_key:
     provider_config = get_provider_config()
     logger.warning(f"{provider_config.api_key_env} not found in env. Requests might fail.")
 
 
-def _register_base_agent_route(path: str, factory, label: str):
-    if not api_key:
-        return
-    executor = factory(api_key).get_executor(api_key)
-    add_routes(app, executor, path=path)
-    logger.info(f"✅ Registered {label} route at {path}")
-
-# --- 1. 注册 Standard Tool Agent ---
-# 适用于简单的单步任务
-try:
-    from agents.bot import get_media_base_agent
-    _register_base_agent_route("/agent", get_media_base_agent, "Standard Agent")
-except Exception as e:
-    logger.error(f"Failed to initialize Standard Agent: {e}")
-
-# --- 2. 注册 Planning Agent ---
-# 适用于复杂的任务规划
-try:
-    if api_key:
-        from agents.planning_bot import get_planning_graph
-        planning_graph = get_planning_graph(api_key)
-        add_routes(
-            app,
-            planning_graph,
-            path="/planning",
-        )
-except Exception as e:
-    logger.error(f"Failed to initialize Planning Agent: {e}")
-
-# --- 3. 注册 Reviewer Agent ---
-# 适用于内容审查和优化
-try:
-    from agents.reviewer_bot import get_reviewer_base_agent
-    _register_base_agent_route("/reviewer", get_reviewer_base_agent, "Reviewer Agent")
-except Exception as e:
-    logger.error(f"Failed to initialize Reviewer Agent: {e}")
-
-# ------------------------------------------------------------------
-# WebSocket & Agent Loop (保持不变)
-# ------------------------------------------------------------------
-
-# --- 4. 注册 Video Editor Agent (New standardized style) ---
-try:
-    from agents.video_editor_agent import get_video_editor_base_agent
-    from agents.long_video_agent import get_long_video_base_agent
-    _register_base_agent_route("/video-editor", get_video_editor_base_agent, "Video Editor Agent")
-    _register_base_agent_route("/long-video-agent", get_long_video_base_agent, "Long Video Workshop Agent")
-except Exception as e:
-    logger.error(f"Failed to initialize Video Editor Agent: {e}")
-
-# --- 5. 注册 General Agent (New standardized style) ---
-try:
-    from agents.general_agent import get_creative_base_agent
-    _register_base_agent_route("/general-agent", get_creative_base_agent, "General Agent")
-except Exception as e:
-    logger.error(f"Failed to initialize General Agent: {e}")
-
-# --- 6. 注册 Image HD Enhancement Agent (SeaDance) ---
-try:
-    from agents.image_hd_agent import get_image_hd_base_agent
-    _register_base_agent_route("/image-hd-agent", get_image_hd_base_agent, "Image HD Enhancement Agent")
-except Exception as e:
-    logger.error(f"Failed to initialize Image HD Agent: {e}")
-
 # ===========================================
-# 6. 多Agent协作系统初始化
+# 6. 主对话工具集（一轮请求 = 一次 DeepSeek Harness 回合，不做 Agent 路由）
 # ===========================================
-from agents.registry import AgentRegistry
-
-_registry = AgentRegistry()
-
-def _init_multi_agent_registry():
-    """将所有 Agent 注册到全局注册表"""
-    from agents.bot import get_media_base_agent, AGENT_ID as MEDIA_ID, AGENT_DESCRIPTION as MEDIA_DESC, AGENT_CAPABILITIES as MEDIA_CAPS
-    from agents.general_agent import get_creative_base_agent, AGENT_ID as CREATIVE_ID, AGENT_DESCRIPTION as CREATIVE_DESC, AGENT_CAPABILITIES as CREATIVE_CAPS
-    from agents.reviewer_bot import get_reviewer_base_agent, AGENT_ID as REVIEWER_ID, AGENT_DESCRIPTION as REVIEWER_DESC, AGENT_CAPABILITIES as REVIEWER_CAPS
-    from agents.video_editor_agent import get_video_editor_base_agent, AGENT_ID as VE_ID, AGENT_DESCRIPTION as VE_DESC, AGENT_CAPABILITIES as VE_CAPS
-    from agents.opencut_agent import get_opencut_base_agent, AGENT_ID as OC_ID, AGENT_DESCRIPTION as OC_DESC, AGENT_CAPABILITIES as OC_CAPS
-    from agents.image_edit_agent import get_image_edit_base_agent, AGENT_ID as IE_ID, AGENT_DESCRIPTION as IE_DESC, AGENT_CAPABILITIES as IE_CAPS
-    from agents.image_sr_agent import get_image_sr_base_agent, AGENT_ID as ISR_ID, AGENT_DESCRIPTION as ISR_DESC, AGENT_CAPABILITIES as ISR_CAPS
-    from agents.image_hd_agent import get_image_hd_base_agent, AGENT_ID as IHD_ID, AGENT_DESCRIPTION as IHD_DESC, AGENT_CAPABILITIES as IHD_CAPS
-    from agents.long_video_agent import get_long_video_base_agent, AGENT_ID as LV_ID, AGENT_DESCRIPTION as LV_DESC, AGENT_CAPABILITIES as LV_CAPS
-    from agents.copywriter_agent import get_copywriter_base_agent, AGENT_ID as COPY_ID, AGENT_DESCRIPTION as COPY_DESC, AGENT_CAPABILITIES as COPY_CAPS
-    from agents.script_writer_agent import get_script_writer_base_agent, AGENT_ID as SCRIPT_ID, AGENT_DESCRIPTION as SCRIPT_DESC, AGENT_CAPABILITIES as SCRIPT_CAPS
-    from agents.trend_analyst_agent import get_trend_analyst_base_agent, AGENT_ID as TREND_ID, AGENT_DESCRIPTION as TREND_DESC, AGENT_CAPABILITIES as TREND_CAPS
-
-    _registry.register(MEDIA_ID, get_media_base_agent, MEDIA_DESC, MEDIA_CAPS)
-    _registry.register(CREATIVE_ID, get_creative_base_agent, CREATIVE_DESC, CREATIVE_CAPS)
-    _registry.register(REVIEWER_ID, get_reviewer_base_agent, REVIEWER_DESC, REVIEWER_CAPS)
-    _registry.register(VE_ID, get_video_editor_base_agent, VE_DESC, VE_CAPS)
-    _registry.register(OC_ID, get_opencut_base_agent, OC_DESC, OC_CAPS)
-    _registry.register(IE_ID, get_image_edit_base_agent, IE_DESC, IE_CAPS)
-    _registry.register(ISR_ID, get_image_sr_base_agent, ISR_DESC, ISR_CAPS)
-    _registry.register(IHD_ID, get_image_hd_base_agent, IHD_DESC, IHD_CAPS)
-    _registry.register(LV_ID, get_long_video_base_agent, LV_DESC, LV_CAPS)
-    _registry.register(COPY_ID, get_copywriter_base_agent, COPY_DESC, COPY_CAPS)
-    _registry.register(SCRIPT_ID, get_script_writer_base_agent, SCRIPT_DESC, SCRIPT_CAPS)
-    _registry.register(TREND_ID, get_trend_analyst_base_agent, TREND_DESC, TREND_CAPS)
-
-    # AI Short Drama / Podcast / Music
-    from agents.short_drama_agent import get_short_drama_base_agent, AGENT_ID as SD_ID, AGENT_DESCRIPTION as SD_DESC, AGENT_CAPABILITIES as SD_CAPS
-    from agents.podcast_agent import get_podcast_base_agent, AGENT_ID as POD_ID, AGENT_DESCRIPTION as POD_DESC, AGENT_CAPABILITIES as POD_CAPS
-    from agents.music_agent import get_music_base_agent, AGENT_ID as MU_ID, AGENT_DESCRIPTION as MU_DESC, AGENT_CAPABILITIES as MU_CAPS
-    _registry.register(SD_ID, get_short_drama_base_agent, SD_DESC, SD_CAPS)
-    _registry.register(POD_ID, get_podcast_base_agent, POD_DESC, POD_CAPS)
-    _registry.register(MU_ID, get_music_base_agent, MU_DESC, MU_CAPS)
-
-    logger.info(f"✅ Multi-agent registry initialized with {len(_registry.agent_ids)} agents")
-
 try:
-    _init_multi_agent_registry()
+    from agents.registry import register_active_agents
+    register_active_agents()
 except Exception as e:
-    logger.error(f"Failed to initialize multi-agent registry: {e}")
-
-
-# --- 多Agent协作 API ---
-
-class MultiAgentRequest(BaseModel):
-    input: str
-    agent_id: Optional[str] = None
-    session_id: Optional[str] = None
+    logger.error(f"Failed to initialize chat tool bundles: {e}")
 
 
 class MemoryCreateRequest(BaseModel):
@@ -1595,30 +1464,30 @@ async def api_deny(approval_id: str, req: ApprovalResolveRequest = ApprovalResol
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-@app.get("/multi-agent/agents")
-async def api_list_agents():
-    """列出所有已注册的 Agent，以及当前对话回合运行时。"""
+@app.get("/agent/capabilities")
+async def api_list_chat_capabilities():
+    """主对话能力 → 本轮 Harness 受限工具集（只读，不含路由）。"""
+    from agents.chat_toolsets import CAPABILITY_TOOLSETS, DEFAULT_TOOLSET_ID
     from core.dsh_runtime import agent_turn_runtime, ai_runtime
 
-    runtime = agent_turn_runtime()
-    turn_path = "dsh-sdk+mcp" if runtime == "deepseek-harness" else "legacy-react"
-    agents = [
-        {**item, "runtime": runtime, "turn_path": turn_path}
-        for item in _registry.list_all()
-    ]
-    return {"ai_runtime": ai_runtime(), "agent_runtime": runtime, "agents": agents}
+    return {
+        "ai_runtime": ai_runtime(),
+        "agent_runtime": agent_turn_runtime(),
+        "default_toolset": DEFAULT_TOOLSET_ID,
+        "capabilities": CAPABILITY_TOOLSETS,
+    }
 
 
-@app.get("/multi-agent/traces")
-async def api_list_multi_agent_traces(limit: int = 20):
-    """列出最近的 multi-agent trace。"""
+@app.get("/agent/traces")
+async def api_list_agent_traces(limit: int = 20):
+    """列出最近的 Harness 回合 trace。"""
     safe_limit = max(1, min(limit, 100))
     return {"traces": list_traces(limit=safe_limit)}
 
 
-@app.get("/multi-agent/traces/{trace_id}")
-async def api_get_multi_agent_trace(trace_id: str):
-    """获取单条 multi-agent trace 详情。"""
+@app.get("/agent/traces/{trace_id}")
+async def api_get_agent_trace(trace_id: str):
+    """获取单条 Harness 回合 trace 详情。"""
     trace = get_trace(trace_id)
     if not trace:
         raise HTTPException(status_code=404, detail="Trace not found")
@@ -1644,40 +1513,6 @@ async def api_agent_assistant_catalog():
     from core.assistant_catalog import list_assistants
 
     return {"assistants": list_assistants()}
-
-
-@app.post("/multi-agent/invoke")
-async def api_invoke_multi_agent(req: MultiAgentRequest):
-    """Legacy multi-agent invoke — forwards to unified LangGraph chat service."""
-    from routers.agent_chat_router import api_agent_chat_invoke, legacy_multi_to_chat
-
-    body = legacy_multi_to_chat(req.input, req.agent_id)
-    from routers.agent_chat_router import AgentChatRequestBody
-
-    return await api_agent_chat_invoke(
-        AgentChatRequestBody(
-            input=body.input,
-            agent_id=body.agent_id,
-            mode=body.mode,
-            preferences=body.preferences.to_state_dict(),
-            thread_id=req.session_id,
-        )
-    )
-
-
-@app.post("/multi-agent/stream")
-async def api_stream_multi_agent(req: MultiAgentRequest):
-    """Legacy SSE entry — forwards to /agent/chat/stream (LangGraph Graph Router)."""
-    from routers.agent_chat_router import AgentChatRequestBody, api_agent_chat_stream
-
-    return await api_agent_chat_stream(
-        AgentChatRequestBody(
-            input=req.input,
-            agent_id=req.agent_id,
-            mode="multi",
-            thread_id=req.session_id,
-        )
-    )
 
 
 @app.get("/health")
@@ -1867,89 +1702,72 @@ async def api_refresh_financial_news():
 
 
 @app.get("/config/provider")
-async def api_get_provider_config():
-    """获取当前 LLM 供应商配置"""
+async def api_get_provider_config(refresh: bool = False):
+    """Public model projection. No keys, endpoint overrides or other providers."""
     import asyncio
-    from core.llm_provider import (
-        get_provider_id,
-        get_provider_config,
-        get_api_key,
-        get_current_model,
-        get_vision_model,
-        get_alibaba_base_url,
-        get_deepseek_base_url,
-        get_freellm_base_url,
-        deepseek_chat_catalog,
-        deepseek_default_model,
-        PROVIDERS,
-        fetch_openrouter_models,
-        _OPENROUTER_CACHE,
-    )
+    from core.dsh_catalog import catalog
+    from core.llm_provider import PROVIDERS, classify_api_key, get_current_model, get_provider_id
 
-    # 如果缓存为空则在后台异步刷新，不阻塞本次响应
-    if not _OPENROUTER_CACHE.get("models"):
-        asyncio.create_task(asyncio.to_thread(fetch_openrouter_models))
-
-    config = get_provider_config()
-    ds_catalog = deepseek_chat_catalog()
-    ds_models = [row["id"] for row in ds_catalog if row.get("available")]
-    ds_unavailable = [
-        {"id": row["id"], "note": row.get("note") or "当前 base URL 不可用"}
-        for row in ds_catalog
-        if not row.get("available")
-    ]
-    ds_default = deepseek_default_model()
+    cfg = PROVIDERS["deepseek"]
+    snapshot = await asyncio.to_thread(catalog, refresh=refresh)
+    has_key = not classify_api_key("deepseek", get_api_key("deepseek"))
+    current = get_current_model() if get_provider_id() == "deepseek" else ""
     return {
         "current": {
-            "id": get_provider_id(),
-            "name": config.name,
-            "model": get_current_model(),
-            "vision_model": get_vision_model(),
-            "has_key": bool(get_api_key()),
-            "base_url": config.base_url,
+            "id": "deepseek", "name": cfg.name, "model": current,
+            "has_key": has_key, "vision_model": "",
             "video_provider": os.getenv("VIDEO_PROVIDER", "auto"),
             "audio_provider": os.getenv("AUDIO_PROVIDER", "auto"),
         },
-        "available": [
-            {
-                "id": pid,
-                "name": p.name,
-                "default_model": ds_default if pid == "deepseek" else p.default_model,
-                "models": ds_models if pid == "deepseek" else p.available_models,
-                "unavailable_models": ds_unavailable if pid == "deepseek" else [],
-                "env_var": p.api_key_env,
-                "has_key": bool(get_api_key(pid)),
-                # 须含通义「ALIBABA 或 DASHSCOPE」合并结果，供 Next /api/chat 等只读单字段的消费者使用
-                "api_key_value": (get_api_key(pid) or "").strip(),
-                "base_url": (
-                    get_alibaba_base_url()
-                    if pid == "alibaba"
-                    else get_freellm_base_url()
-                    if pid == "freellm"
-                    else get_deepseek_base_url()
-                    if pid == "deepseek"
-                    else p.base_url
-                ),
-                "extra_keys": [
-                    {
-                        "env_var": k,
-                        "has_key": bool(os.getenv(k)),
-                        "value": os.getenv(k, "")
-                    }
-                    for k in (p.extra_keys or [])
-                ]
-            }
-            for pid, p in PROVIDERS.items()
-        ]
+        "available": [{
+            "id": "deepseek", "name": cfg.name, "env_var": cfg.api_key_env,
+            "has_key": has_key, **snapshot,
+            "unavailable_models": [
+                {"id": row["id"], "note": "Harness 官方目录，当前网关未列出"}
+                for row in snapshot["official_models"] if row["id"] not in snapshot["models"]
+            ],
+        }],
     }
 
 
 class ProviderUpdateRequest(BaseModel):
     provider: Optional[str] = None   # e.g. "deepseek"
-    model: Optional[str] = None      # e.g. "deepseek-reasoner"
+    model: Optional[str] = None
     api_keys: Optional[Dict[str, str]] = None  # e.g. {"DEEPSEEK_API_KEY": "sk-xxx"}
     video_provider: Optional[str] = None
     audio_provider: Optional[str] = None
+
+
+class TextCompleteRequest(BaseModel):
+    messages: List[Dict[str, str]]
+    temperature: Optional[float] = 0.7
+
+
+@app.post("/config/complete")
+async def api_text_complete(req: TextCompleteRequest):
+    """One Harness completion. No tools, no provider keys in the response."""
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+    from core.llm_provider import LLMAccessError, get_chat_llm
+
+    mapped = []
+    for item in req.messages or []:
+        role = str(item.get("role") or "user")
+        content = str(item.get("content") or "")
+        if role == "system":
+            mapped.append(SystemMessage(content=content))
+        elif role == "assistant":
+            mapped.append(AIMessage(content=content))
+        else:
+            mapped.append(HumanMessage(content=content))
+    if not mapped:
+        raise HTTPException(status_code=400, detail="messages 不能为空")
+    try:
+        reply = await asyncio.to_thread(
+            get_chat_llm(temperature=req.temperature or 0.7).invoke, mapped
+        )
+    except LLMAccessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.safe_message) from exc
+    return {"content": str(getattr(reply, "content", "") or "")}
 
 
 @app.post("/config/provider")
@@ -1975,12 +1793,8 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
 
     cleaned_keys = None
     if req.api_keys:
-        valid_env_vars = {p.api_key_env for p in PROVIDERS.values()}
-        for p in PROVIDERS.values():
-            for k in p.extra_keys or []:
-                valid_env_vars.add(k)
-        # Model Studio / 通义自定义网关地址
-        valid_env_vars.update({"DASHSCOPE_BASE_URL", "ALIBABA_BASE_URL", "DEEPSEEK_BASE_URL"})
+        # Server-owned endpoint: never forward the stored key to a URL supplied by a client.
+        valid_env_vars = {PROVIDERS["deepseek"].api_key_env}
         for env_var in req.api_keys:
             if env_var not in valid_env_vars:
                 raise HTTPException(status_code=400, detail=f"Unknown env var: {env_var}")
@@ -2000,11 +1814,6 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
         os.environ["LLM_PROVIDER"] = canonical_provider
         changes.append(f"LLM_PROVIDER={canonical_provider}")
         logger.info(f"Switched LLM provider to: {canonical_provider}")
-
-        # 切换供应商时，如果没有显式指定模型，自动清除自定义模型让它用新供应商默认的
-        if not req.model:
-            os.environ.pop("LLM_MODEL", None)
-            changes.append("LLM_MODEL=<default>")
 
     # 2. 更新模型
     if req.model:
@@ -2032,13 +1841,7 @@ async def api_update_provider_config(req: ProviderUpdateRequest):
     env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     _persist_env_changes(env_file, canonical_provider, req.model, cleaned_keys, req.video_provider, req.audio_provider)
 
-    # 6. 下次对话必须用新配置：清图缓存、Agent 单例和已启动的 Harness
-    try:
-        from agents.orchestrator import clear_graph_cache
-        clear_graph_cache()
-        logger.info("Graph cache cleared after provider update")
-    except Exception:
-        pass
+    # Invalidate the live tool bundles and Harness processes.
     try:
         from agents.registry import AgentRegistry
         AgentRegistry().invalidate_all()
@@ -2090,9 +1893,6 @@ def _persist_env_changes(env_file: str, provider: Optional[str], model: Optional
     # 更新
     if provider:
         existing["LLM_PROVIDER"] = provider
-        # 如果切供应商且没有指定模型，移除旧模型设置
-        if not model and "LLM_MODEL" in existing:
-            del existing["LLM_MODEL"]
     if model:
         existing["LLM_MODEL"] = model
     if video_provider:
@@ -2660,7 +2460,8 @@ async def api_generate_image(req: MediaRequest):
             result=result,
             metadata={"quality": req.quality}
         )
-        return {"result": result}
+        m_url = re.search(r"(/api/media/[^\s\)\n'\"]+)", str(result or ""))
+        return {"result": result, "image_url": m_url.group(1) if m_url else ""}
     except Exception as e:
         logger.error("[api] /tools/image error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -3100,6 +2901,10 @@ async def _run_seedance_job(job_id: str, req: SeedanceEnhanceRequest) -> None:
 @app.post("/tools/image/seedance-enhance")
 async def api_seedance_enhance_start(req: SeedanceEnhanceRequest, background_tasks: BackgroundTasks):
     """立即返回 job_id，在后台异步执行 SeaDance 增强任务（避免长连接 ECONNRESET）。"""
+    if not (os.getenv("SEEDANCE_API_KEY") or "").strip():
+        from tools.media_auth import missing_key_message
+
+        raise HTTPException(status_code=400, detail=missing_key_message("image", "SeaDance 高清增强"))
     job_id = str(_uuid.uuid4())
     _seedance_jobs[job_id] = {"status": "running"}
     background_tasks.add_task(_run_seedance_job, job_id, req)
@@ -3274,6 +3079,10 @@ async def api_generate_long_video(req: LongVideoRequest, background_tasks: Backg
         if not prompt:
             raise HTTPException(status_code=400, detail="prompt 不能为空")
 
+        if not (os.getenv("ALIBABA_API_KEY") or os.getenv("DASHSCOPE_API_KEY") or "").strip():
+            from tools.media_auth import missing_key_message
+
+            raise HTTPException(status_code=400, detail=missing_key_message("video", "长视频分段生成"))
         duration_sec = max(30, min(req.duration_sec, 120))
         task_id = create_long_video_task(prompt=prompt, duration_sec=duration_sec, style=req.style)
         logger.info(
@@ -4993,10 +4802,8 @@ async def api_install_mcp_preset(preset_id: str):
     _upsert_mcp_server_entry(entry)
     try:
         from agents.mcp_tools import refresh_agents_after_mcp_change
-        from agents.orchestrator import build_multi_agent_graph
 
         refresh_agents_after_mcp_change()
-        build_multi_agent_graph()
     except Exception as exc:
         logger.warning("[mcp] install preset: agent refresh failed: %s", exc)
     return {"success": True, "preset_id": preset_id, "server": entry, **spawn}
@@ -5016,10 +4823,8 @@ async def api_uninstall_mcp_preset(preset_id: str):
     _remove_mcp_server_entries(server_id=sid, preset_id=preset_id)
     try:
         from agents.mcp_tools import refresh_agents_after_mcp_change
-        from agents.orchestrator import build_multi_agent_graph
 
         refresh_agents_after_mcp_change()
-        build_multi_agent_graph()
     except Exception as exc:
         logger.warning("[mcp] uninstall preset: agent refresh failed: %s", exc)
     return {"success": True}
@@ -7411,7 +7216,7 @@ async def api_multimodal_chat(
     """
     多模态对话接口（流式）。
     接受文本消息 + 多个文件，预处理文件后将提取内容注入上下文，
-    然后转发给 multi-agent/stream 处理。
+    然后作为一次 Harness 回合交给 /agent/chat/stream 同源逻辑处理。
     """
     logger.info("[api] POST /multimodal/chat message_len=%d files=%d session=%s",
                 len(message), len(files), session_id or "(none)")

@@ -215,7 +215,7 @@ def generate_speech_pyttsx3(text: str, output_name: str = "") -> Dict:
         return {"success": False, "error": f"语音合成失败: {e}"}
 
 
-def generate_narration_script(client: Any, video_description: str, style: str = "informative") -> str:
+def generate_narration_script(video_description: str, style: str = "informative") -> str:
     """使用AI生成视频旁白脚本"""
     style_prompts = {
         "informative": "专业、清晰、有条理的解说风格",
@@ -240,12 +240,9 @@ def generate_narration_script(client: Any, video_description: str, style: str = 
 请直接输出旁白文本，不要包含任何格式标记或说明。"""
 
     try:
-        response = client.chat.completions.create(
-            model="glm-4-plus",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=500
-        )
-        return response.choices[0].message.content.strip()
+        from core.dsh_runtime import complete_text
+
+        return complete_text(prompt)
     except Exception as e:
         logger.error(f"Narration script generation failed: {e}")
         return ""

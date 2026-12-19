@@ -3,7 +3,7 @@
 import { NODE_TYPE_REGISTRY, NodeType } from "@/types/workflow";
 import type { Edge, Node } from "@xyflow/react";
 import { Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { WorkflowNodeData } from "./BaseNode";
 
 interface NodeConfigPanelProps {
@@ -123,14 +123,7 @@ const AGENT_SCHEMAS: Partial<Record<NodeType, AgentSchema>> = {
           key: "model",
           label: "LLM 模型",
           type: "select",
-          options: [
-            { value: "", label: "使用全局默认" },
-            { value: "glm-4-plus", label: "智谱 GLM-4 Plus" },
-            { value: "glm-4-flash", label: "智谱 GLM-4 Flash（快速）" },
-            { value: "gemini-2.0-flash", label: "Google Gemini 2.0 Flash" },
-            { value: "deepseek-chat", label: "DeepSeek Chat" },
-            { value: "doubao-1.5-pro-32k", label: "豆包 1.5 Pro 32K" },
-          ],
+          options: [{ value: "", label: "使用当前对话模型" }],
         },
         {
           key: "temperature",
@@ -297,14 +290,7 @@ const AGENT_SCHEMAS: Partial<Record<NodeType, AgentSchema>> = {
           key: "model",
           label: "LLM 模型",
           type: "select",
-          options: [
-            { value: "", label: "使用全局默认" },
-            { value: "glm-4-plus", label: "智谱 GLM-4 Plus" },
-            { value: "glm-4-flash", label: "智谱 GLM-4 Flash（快速）" },
-            { value: "gemini-2.0-flash", label: "Google Gemini 2.0 Flash" },
-            { value: "deepseek-chat", label: "DeepSeek Chat" },
-            { value: "doubao-1.5-pro-32k", label: "豆包 1.5 Pro 32K" },
-          ],
+          options: [{ value: "", label: "使用当前对话模型" }],
         },
         {
           key: "temperature",
@@ -479,12 +465,7 @@ const AGENT_SCHEMAS: Partial<Record<NodeType, AgentSchema>> = {
           key: "model",
           label: "LLM 模型",
           type: "select",
-          options: [
-            { value: "", label: "使用全局默认" },
-            { value: "glm-4-plus", label: "智谱 GLM-4 Plus" },
-            { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-            { value: "deepseek-chat", label: "DeepSeek Chat" },
-          ],
+          options: [{ value: "", label: "使用当前对话模型" }],
         },
         {
           key: "temperature",
@@ -551,11 +532,7 @@ const AGENT_SCHEMAS: Partial<Record<NodeType, AgentSchema>> = {
           key: "model",
           label: "LLM 模型",
           type: "select",
-          options: [
-            { value: "", label: "使用全局默认" },
-            { value: "glm-4-plus", label: "智谱 GLM-4 Plus" },
-            { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-          ],
+          options: [{ value: "", label: "使用当前对话模型" }],
         },
         {
           key: "temperature",
@@ -1050,16 +1027,7 @@ const TOOL_SCHEMAS: Partial<Record<NodeType, ToolSchema>> = {
       label: "图片描述",
       type: "textarea",
       placeholder: "一幅写实风格的城市夜景…",
-      hint: "支持 {{变量名}} 引用",
-    },
-    {
-      key: "model",
-      label: "模型",
-      type: "select",
-      options: [
-        { value: "cogview-3-plus", label: "CogView-3 Plus" },
-        { value: "cogview-3", label: "CogView-3" },
-      ],
+      hint: "支持 {{变量名}} 引用。模型取自媒体设置；当前 DeepSeek 文本网关不提供出图时，节点返回不可用说明，不会显示已生成。",
     },
     {
       key: "size",
@@ -1079,22 +1047,13 @@ const TOOL_SCHEMAS: Partial<Record<NodeType, ToolSchema>> = {
       label: "视频描述",
       type: "textarea",
       placeholder: "一段 6 秒飞鸟视角航拍…",
+      hint: "模型取自媒体设置；当前 DeepSeek 文本网关不提供视频生成时，节点返回不可用说明，不会显示已生成。",
     },
     {
       key: "duration_seconds",
       label: "时长 (秒)",
       type: "number",
       placeholder: "6",
-    },
-    {
-      key: "model",
-      label: "模型",
-      type: "select",
-      options: [
-        { value: "cogvideox", label: "CogVideoX" },
-        { value: "seadance", label: "豆包 SeaDance" },
-        { value: "jimeng", label: "即梦 AI" },
-      ],
     },
   ],
   tool_audio: [
@@ -1484,15 +1443,17 @@ export function NodeConfigPanel({
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
   }
 
-  useEffect(() => {
-    if (!node) return;
+  // Reset the form when another node is selected (state sync during render, not in an effect).
+  const [syncedNodeId, setSyncedNodeId] = useState<string | null>(null);
+  if (node && node.id !== syncedNodeId) {
     const d = node.data as unknown as WorkflowNodeData;
+    setSyncedNodeId(node.id);
     setLabel(d.label ?? "");
     setConfig(d.config ?? {});
     setRawStr(JSON.stringify(d.config ?? {}, null, 2));
     setRawErr(null);
     setShowRaw(false);
-  }, [node?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   if (!node) {
     return (

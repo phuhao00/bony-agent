@@ -3,11 +3,6 @@ import type {
   WorkspaceContextPayload,
 } from "./agent-chat-types";
 
-export type MainChatStreamMessage = {
-  role: string;
-  content: string;
-};
-
 /** Uploaded image/file metadata. Not a workspace source path. */
 export type MainChatMediaAttachment = {
   name?: string;
@@ -36,31 +31,34 @@ export function buildMainChatWorkspaceContext(input: {
   return ctx;
 }
 
-/** JSON body for POST /api/agent/chat/stream from the main chat page. */
+/**
+ * JSON body for POST /api/agent/chat/stream. One request is one Harness turn.
+ *
+ * Only this turn's user text is sent. `threadId` names the conversation: the
+ * backend continues that native Harness session, which already holds the
+ * earlier turns, so history is never re-sent.
+ */
 export function buildMainChatStreamPayload(input: {
-  messages: MainChatStreamMessage[];
+  text: string;
+  threadId: string;
   preferences: AgentChatPreferences;
   workspaceContext?: WorkspaceContextPayload;
-  agentId?: string | null;
+  /** Selected composer capability id. It only picks the tool set for this turn. */
+  capability?: string | null;
 }) {
-  const agentId = (input.agentId || "").trim();
+  const capability = (input.capability || "").trim();
   const body: {
-    messages: MainChatStreamMessage[];
-    mode: "multi";
+    input: string;
+    thread_id: string;
     preferences: AgentChatPreferences;
-    graph_hint: "chat";
-    agent_id?: string;
+    capability?: string;
     workspace_context?: WorkspaceContextPayload;
   } = {
-    messages: input.messages.map((message) => ({
-      role: message.role,
-      content: message.content,
-    })),
-    mode: "multi",
+    input: input.text,
+    thread_id: input.threadId,
     preferences: input.preferences,
-    graph_hint: "chat",
   };
-  if (agentId) body.agent_id = agentId;
+  if (capability) body.capability = capability;
   const workspaceContext = input.workspaceContext
     ? buildMainChatWorkspaceContext({
         sourceMessageId: input.workspaceContext.source_message_id,

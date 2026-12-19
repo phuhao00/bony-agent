@@ -644,27 +644,8 @@ def _make_agent_executor(agent_id: str):
         if agent is None:
             raise ValueError(f"Agent '{agent_id}' not found in registry")
 
-        # BaseAgent 没有 .invoke()；需要先 get_executor() 再 ainvoke()
-        # executor 是 RunnableLambda，接受 {"messages": [...]} 格式
-        loop = asyncio.get_event_loop()
-        executor = await loop.run_in_executor(None, lambda: agent.get_executor(""))
-
-        from langchain_core.messages import HumanMessage  # type: ignore
-        result = await executor.ainvoke({"messages": [HumanMessage(content=prompt)]})
-
-        # result 是 LangGraph state dict: {"messages": [AIMessage(...), ...]}
-        # 提取最后一条 AI 消息的 content
-        output_text = ""
-        if isinstance(result, dict):
-            msgs = result.get("messages", [])
-            if msgs:
-                last = msgs[-1]
-                output_text = str(getattr(last, "content", last))
-            else:
-                output_text = result.get("output", str(result))
-        else:
-            output_text = str(result)
-        return {"output": output_text}
+        # 一个节点 = 该能力的一次 Harness 回合（提示词 + 工具白名单）。
+        return {"output": await agent.arun(prompt)}
     return _executor
 
 

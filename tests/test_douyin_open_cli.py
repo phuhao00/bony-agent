@@ -223,17 +223,14 @@ def test_cli_tools_do_not_login_or_publish(monkeypatch):
 def test_publish_agents_expose_readonly_douyin_cli_tools():
     from agents.bot import get_media_base_agent
     from agents.general_agent import get_creative_base_agent
-    from agents.planning_bot import planning_step_tools
 
     def names(tools):
         return {getattr(tool, "name", "") for tool in tools}
 
     media = names(get_media_base_agent("").tools)
     creative = names(get_creative_base_agent("").tools)
-    planning = names(planning_step_tools())
     required = {"douyin_cli_status", "douyin_cli_video_list"}
     assert required <= media
     assert required <= creative
-    assert required <= planning
-    assert "publish_content" in media
-    assert "publish_content" in planning
+    # Publishing is never an ordinary chat tool; it needs the separate approval flow.
+    assert "publish_content" not in media

@@ -2,9 +2,13 @@
 图片生成工具 — 独立模块
 支持供应商: OpenRouter, OpenAI, 智谱, 即梦, Google
 """
+import base64
 import os
 import re
 import json
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 import requests
 from typing import Dict, Any
 from langchain.tools import tool
@@ -14,7 +18,7 @@ from utils.logger import setup_logger
 from tools.media_common import (
     _resolve_provider, _check_provider_capability, _get_provider_api_key,
     _get_provider_base_url, get_client,
-    download_file, save_base64_image,
+    download_file, save_base64_image, load_media_registry, save_media_registry,
     OPENROUTER_IMAGE_MODEL, OUTPUT_DIR,
     jimeng_call,
     dashscope_submit_async, dashscope_wait_task,
@@ -128,19 +132,376 @@ def _jimeng_generate_image(prompt: str) -> Dict:
         return {"success": False, "error": str(e)}
 
 
+def _save_verified_image_bytes(img_bytes: bytes, source_url: str = "(generated)") -> str:
+    """校验真实图片魔数并落盘到 storage/outputs/，绝不把错误文本当作图片保存。"""
+    if not img_bytes or len(img_bytes) < 2048:
+        return ""
+    ext = ""
+    if img_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+        ext = ".png"
+    elif img_bytes[:3] == b"\xff\xd8\xff":
+        ext = ".jpg"
+    elif len(img_bytes) > 12 and img_bytes[:4] == b"RIFF" and img_bytes[8:12] == b"WEBP":
+        ext = ".webp"
+    if not ext:
+        return ""
+
+    filename = f"{uuid.uuid4()}{ext}"
+    filepath = os.path.join(OUTPUT_DIR, filename)
+    with open(filepath, "wb") as fh:
+        fh.write(img_bytes)
+
+    registry = load_media_registry()
+    registry["images"].append({
+        "filename": filename,
+        "type": "image",
+        "url": source_url,
+        "local_path": filepath,
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+    })
+    save_media_registry(registry)
+    return filepath
+
+
+def _env_seconds(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# The whole generate_image call must finish well inside the MCP tool-call timeout
+# (core.augmented_llm.MCP_TOOL_CALL_TIMEOUT_S = 600s) and the turn's tool limit (630s),
+# while leaving headroom for Harness's built-in gateway TCP connect retries.
+DEEPSEEK_IMAGE_BUDGET_S = _env_seconds("DEEPSEEK_IMAGE_BUDGET_S", 180.0)
+
+_deepseek_image_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="deepseek-native-image")
+
+_DEEPSEEK_SVG_SYSTEM_PROMPT = (
+    "You are an illustrator generating ONE standalone vector illustration as raw SVG.\n"
+    "RULES:\n"
+    "1. Output ONLY valid <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\" "
+    "width=\"1024\" height=\"1024\">...</svg> — NO markdown fences, NO commentary.\n"
+    "2. Keep internal thinking ULTRA-BRIEF (under 30 words: pick 4 colors + 5 silhouette layers, "
+    "do NOT calculate coordinates in prose; start <svg immediately). Use 25-40 clean SVG elements "
+    "(total SVG under 4000 characters). Interpret any photo/camera terms as warm stylized illustration.\n"
+    "3. Use <defs> with 2-4 smooth <linearGradient>/<radialGradient> palettes: fill the full "
+    "1024x1024 canvas with an atmospheric background, soft ground contact shadow, layered "
+    "subject shapes using organic Bézier <path> curves, warm highlights/shading, and glossy "
+    "white eye catchlights when drawing animals or characters.\n"
+    "4. STRICTLY FORBIDDEN: NEVER include <text>, letters, numbers, captions, signatures, "
+    "watermarks, <script>, <foreignObject>, or external <image> URLs."
+)
+
+_DEEPSEEK_EDIT_SVG_SYSTEM_PROMPT = (
+    "You are an illustrator editing the provided reference image according to the user's instruction.\n"
+    "Observe the subject, pose, composition, colors, and scene in the input image, apply the "
+    "requested modification faithfully, and output ONLY one standalone raw SVG "
+    "(<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\" width=\"1024\" height=\"1024\">...</svg>) "
+    "with NO markdown fences, NO prose, NO <text>, NO watermarks, and NO external <image> URLs. "
+    "Keep internal thinking under 30 words (start <svg immediately) and use 25-40 layered SVG elements."
+)
+
+_DATA_IMAGE_RE = re.compile(
+    r"data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]{128,})",
+    re.IGNORECASE,
+)
+_SVG_BLOCK_RE = re.compile(r"<svg\b[\s\S]*?</svg>", re.IGNORECASE)
+
+
+def _decode_inline_image_bytes(text: str) -> bytes:
+    """提取模型响应中的 data:image/...;base64,... 原生图像字节（若存在）。"""
+    match = _DATA_IMAGE_RE.search(text or "")
+    if not match:
+        return b""
+    b64 = re.sub(r"\s+", "", match.group(1))
+    try:
+        return base64.b64decode(b64, validate=False)
+    except Exception:
+        return b""
+
+
+def _sanitize_svg(svg_text: str) -> str:
+    """清理危险标签、外部引用与任何文字/水印标签，补齐标准 SVG 命名空间。"""
+    svg = (svg_text or "").strip()
+    svg = re.sub(r"<script\b[\s\S]*?</script>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"<foreignObject\b[\s\S]*?</foreignObject>", "", svg, flags=re.IGNORECASE)
+    # 严禁引用任何外部图片链接（如第三方图床）
+    svg = re.sub(
+        r"<image\b[^>]*(?:https?:|//)[^>]*?(?:/>|>[\s\S]*?</image>)",
+        "",
+        svg,
+        flags=re.IGNORECASE,
+    )
+    svg = re.sub(r"\son[a-z]+\s*=\s*(['\"]).*?\1", "", svg, flags=re.IGNORECASE | re.DOTALL)
+    if "xmlns=" not in svg[:240]:
+        svg = re.sub(r"^<svg\b", '<svg xmlns="http://www.w3.org/2000/svg"', svg, count=1, flags=re.IGNORECASE)
+    if "viewBox=" not in svg[:280]:
+        svg = re.sub(r"^<svg\b", '<svg viewBox="0 0 1024 1024"', svg, count=1, flags=re.IGNORECASE)
+    return svg
+
+
+def _render_svg_to_png_bytes(svg_text: str, width: int = 1024, height: int = 1024) -> bytes:
+    """使用 resvg 将 SVG 矢量插画栅格化为高清无水印 PNG。"""
+    import resvg_py
+
+    clean_svg = _sanitize_svg(svg_text)
+    return bytes(resvg_py.svg_to_bytes(clean_svg, width=width, height=height))
+
+
+def _extract_and_save_model_image(raw_output: str, source_tag: str) -> str:
+    """从当前模型输出中提取原生栅格图或 SVG 矢量画并校验落盘，返回本地文件路径。"""
+    inline_bytes = _decode_inline_image_bytes(raw_output)
+    if inline_bytes:
+        saved = _save_verified_image_bytes(inline_bytes, source_tag)
+        if saved:
+            return saved
+
+    svg_match = _SVG_BLOCK_RE.search(raw_output or "")
+    if svg_match:
+        png_bytes = _render_svg_to_png_bytes(svg_match.group(0), width=1024, height=1024)
+        saved = _save_verified_image_bytes(png_bytes, source_tag)
+        if saved:
+            return saved
+    return ""
+
+
+def materialize_inline_images_in_text(text: str) -> tuple[str, list[str]]:
+    """将对话文本中内联的 base64 图片（或未落盘的 ```svg 代码块）落盘为 /api/media/<fn> 短链接。
+
+    防止数 MB 的 data:image/...;base64,... 进入前端气泡或历史摘要。
+    """
+    if not text:
+        return text, []
+    media_lines: list[str] = []
+
+    def _replace_data_uri(match: re.Match) -> str:
+        b64 = re.sub(r"\s+", "", match.group(1))
+        try:
+            raw_bytes = base64.b64decode(b64, validate=False)
+        except Exception:
+            return match.group(0)
+        saved = _save_verified_image_bytes(raw_bytes, "(inline-data-uri)")
+        if not saved:
+            return match.group(0)
+        url = f"/api/media/{os.path.basename(saved)}"
+        sentinel = f"A2UI_MEDIA:image:{url}"
+        if sentinel not in media_lines:
+            media_lines.append(sentinel)
+        return url
+
+    cleaned = _DATA_IMAGE_RE.sub(_replace_data_uri, text)
+
+    if "/api/media/" not in cleaned and "```svg" in cleaned.lower():
+        fenced = re.search(r"```svg\s*(<svg\b[\s\S]*?</svg>)\s*```", cleaned, flags=re.IGNORECASE)
+        if fenced:
+            try:
+                png_bytes = _render_svg_to_png_bytes(fenced.group(1), width=1024, height=1024)
+                saved = _save_verified_image_bytes(png_bytes, "(inline-svg)")
+                if saved:
+                    url = f"/api/media/{os.path.basename(saved)}"
+                    sentinel = f"A2UI_MEDIA:image:{url}"
+                    media_lines.append(sentinel)
+                    cleaned = cleaned[: fenced.start()] + f"![生成图片]({url})" + cleaned[fenced.end() :]
+            except Exception as exc:
+                logger.warning("[ImageGen] inline svg materialization skipped: %s", exc)
+
+    return cleaned, media_lines
+
+
+def _deepseek_generate_image(
+    prompt: str,
+    model_id: str = "",
+    *,
+    budget_s: float | None = None,
+) -> Dict[str, Any]:
+    """100% 使用当前配置的 DeepSeek 模型通过 DeepSeek Harness 原生生图并落盘为无水印 PNG。"""
+    from core.dsh_runtime import complete_text
+    from core.llm_provider import LLMAccessError, get_current_model
+
+    active_model = (model_id or get_current_model() or "").strip()
+    if not active_model:
+        return {"success": False, "error": "当前未配置可用的 DeepSeek 模型"}
+
+    total = budget_s if budget_s is not None else DEEPSEEK_IMAGE_BUDGET_S
+    user_brief = f"请按以下描述绘制一张完整画面：{(prompt or '').strip()}"
+    t0 = time.monotonic()
+
+    future = _deepseek_image_pool.submit(
+        complete_text,
+        user_brief,
+        system_prompt=_DEEPSEEK_SVG_SYSTEM_PROMPT,
+    )
+    try:
+        raw = future.result(timeout=max(1.0, total))
+    except FutureTimeoutError:
+        future.cancel()
+        logger.warning("[DeepSeekImage] model=%s timed out after %.1fs", active_model, time.monotonic() - t0)
+        return {
+            "success": False,
+            "error": f"{active_model} 生图超过 {int(total)} 秒未完成，请稍后重试",
+        }
+    except LLMAccessError as exc:
+        return {"success": False, "error": exc.safe_message}
+    except Exception as exc:
+        logger.warning("[DeepSeekImage] model=%s failed: %s", active_model, exc)
+        return {"success": False, "error": f"{active_model} 生图请求失败：{exc}"}
+
+    try:
+        local_path = _extract_and_save_model_image(raw, f"(deepseek:{active_model})")
+    except Exception as exc:
+        logger.warning("[DeepSeekImage] rasterize failed: %s", exc)
+        return {"success": False, "error": f"图像渲染失败：{exc}"}
+
+    if not local_path:
+        logger.warning("[DeepSeekImage] model=%s returned no valid image/svg (len=%d)", active_model, len(raw or ""))
+        return {"success": False, "error": f"{active_model} 未返回有效图像数据"}
+
+    logger.info(
+        "[DeepSeekImage] model=%s generated %s in %.1fs",
+        active_model,
+        os.path.basename(local_path),
+        time.monotonic() - t0,
+    )
+    return {
+        "success": True,
+        "local_path": local_path,
+        "url": f"/api/media/{os.path.basename(local_path)}",
+        "model": active_model,
+    }
+
+
+def _source_image_to_data_uri(source_image_url: str) -> str:
+    """将 /api/media/、本地输出/上传文件或 data URI 转为 Harness 视觉输入所需的 base64 data URI。"""
+    src = (source_image_url or "").strip()
+    if not src:
+        raise ValueError("缺少原图路径")
+    if src.startswith("data:image/") and ";base64," in src:
+        return src
+
+    clean_src = src.split("?", 1)[0]
+    local_candidate = ""
+    if clean_src.startswith("/api/media/"):
+        fn = os.path.basename(clean_src[len("/api/media/"):])
+        storage_root = os.path.dirname(os.path.abspath(OUTPUT_DIR))
+        for base_dir in (OUTPUT_DIR, os.path.join(storage_root, "uploads")):
+            cand = os.path.join(base_dir, fn)
+            if os.path.isfile(cand):
+                local_candidate = cand
+                break
+    elif os.path.isfile(clean_src):
+        local_candidate = clean_src
+
+    if local_candidate:
+        with open(local_candidate, "rb") as fh:
+            data = fh.read()
+    elif src.startswith(("http://", "https://")):
+        from utils.url_safety import is_safe_fetch_url
+
+        if not is_safe_fetch_url(src):
+            raise ValueError("原图地址未通过安全校验")
+        resp = requests.get(src, timeout=20)
+        resp.raise_for_status()
+        data = resp.content
+    else:
+        raise ValueError(f"无法读取原图：{src}")
+
+    try:
+        import io
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as im:
+            if max(im.size) > 512:
+                im = im.convert("RGB")
+                im.thumbnail((512, 512))
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=86)
+                data = buf.getvalue()
+    except Exception:
+        pass
+
+    mime = "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        mime = "image/jpeg"
+    elif len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        mime = "image/webp"
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _deepseek_edit_image(
+    *,
+    source_image_url: str,
+    prompt: str,
+    mode: str = "instruction",
+    model_id: str = "",
+    budget_s: float | None = None,
+) -> Dict[str, Any]:
+    """使用当前配置的 DeepSeek 视觉模型读取原图并按指令重新绘制，不切换第三方模型。"""
+    from core.dsh_runtime import run_vision_completion
+    from core.llm_provider import LLMAccessError, deepseek_vision_model
+
+    active_model = (model_id or deepseek_vision_model() or "").strip()
+    if not active_model:
+        return {"success": False, "error": "当前未配置视觉模型（LLM_VISION_MODEL），无法读取原图改图"}
+
+    try:
+        data_uri = _source_image_to_data_uri(source_image_url)
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+    total = budget_s if budget_s is not None else DEEPSEEK_IMAGE_BUDGET_S
+    instruction = f"编辑模式：{mode}\n修改要求：{(prompt or '').strip() or '保持主体，优化画面细节'}"
+    t0 = time.monotonic()
+
+    future = _deepseek_image_pool.submit(
+        run_vision_completion,
+        instruction,
+        [data_uri],
+        system_prompt=_DEEPSEEK_EDIT_SVG_SYSTEM_PROMPT,
+    )
+    try:
+        raw = future.result(timeout=max(1.0, total))
+    except FutureTimeoutError:
+        future.cancel()
+        return {"success": False, "error": f"{active_model} 改图超过 {int(total)} 秒未完成，请稍后重试"}
+    except LLMAccessError as exc:
+        return {"success": False, "error": exc.safe_message}
+    except Exception as exc:
+        return {"success": False, "error": f"{active_model} 改图请求失败：{exc}"}
+
+    try:
+        local_path = _extract_and_save_model_image(raw, f"(deepseek-edit:{active_model})")
+    except Exception as exc:
+        return {"success": False, "error": f"改图渲染失败：{exc}"}
+
+    if not local_path:
+        return {"success": False, "error": f"{active_model} 未返回有效改图结果"}
+
+    logger.info(
+        "[DeepSeekEdit] model=%s edited %s in %.1fs",
+        active_model,
+        os.path.basename(local_path),
+        time.monotonic() - t0,
+    )
+    return {
+        "success": True,
+        "local_paths": [local_path],
+        "local_path": local_path,
+        "url": f"/api/media/{os.path.basename(local_path)}",
+        "model": active_model,
+    }
+
+
 # ============== 统一图片生成入口 ==============
 
 @tool
 def generate_image(prompt: str) -> str:
     """
     根据文本描述生成图片。
-    输入应该是一段描述性的文本，例如 '一只在太空弹吉他的猫'。
+    请直接传入简洁清晰的中文画面描述（如 '一只坐在阳光草地上的可爱小狗'），不要堆砌单反相机或摄影虚化参数。
     返回生成的图片 URL 和本地保存路径。
     """
-    from tools.media_auth import deepseek_media_unavailable
-
-    return deepseek_media_unavailable("image")
-
     from core.media_models import get_current_media_model
 
     # 从媒体模型注册表获取用户选中的图片模型
@@ -170,7 +531,16 @@ def generate_image(prompt: str) -> str:
         local_path = ""
         model_used = model_name
 
-        if api_type == "openrouter":
+        if api_type == "deepseek_native":
+            result = _deepseek_generate_image(prompt, model_id)
+            if not result.get("success"):
+                return f"❌ 图片生成失败 ({model_name}): {result.get('error', 'unknown')}。没有生成图片。"
+            local_path = result.get("local_path", "")
+            url = result.get("url", "")
+            model_used = result.get("model") or model_name
+            logger.info("Image generated successfully (DeepSeek native): local=%s, model=%s", local_path, model_used)
+
+        elif api_type == "openrouter":
             # OpenRouter: /chat/completions + modalities (参考 SDK)
             api_key = _get_provider_api_key("openrouter")
             logger.info(f"🎨 Generating Image via OpenRouter with Model: {model_id}")
@@ -490,8 +860,16 @@ def generate_image(prompt: str) -> str:
         model_info = f"\n**Model:** {model_used}" if model_used else ""
 
         if local_path:
-            display_path = f"./storage/outputs/{os.path.basename(local_path)}"
-            return f"✅ 图片生成成功！\n\n**供应商:** {provider_name}{model_info}\n**本地路径:** {display_path}\n\n**直接显示:** {local_path}"
+            filename = os.path.basename(local_path)
+            public_url = f"/api/media/{filename}"
+            display_path = f"./storage/outputs/{filename}"
+            return (
+                f"✅ 图片生成成功！\n\n"
+                f"**供应商:** {provider_name}{model_info}\n"
+                f"**图片链接:** {public_url}\n"
+                f"**本地路径:** {display_path}\n\n"
+                f"**直接显示:** {local_path}"
+            )
 
         return f"✅ 图片生成成功！\n\n**供应商:** {provider_name}{model_info}\n**URL:** {url}"
 

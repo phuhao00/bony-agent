@@ -65,11 +65,11 @@ def test_dsh_chat_model_raises_on_auth_failure(monkeypatch):
         model.invoke([HumanMessage(content="ping")])
 
 
-def test_dsh_chat_model_retries_after_freellm_model_switch(monkeypatch):
+def test_dsh_chat_model_surfaces_rate_limit_without_switching(monkeypatch):
     from types import SimpleNamespace
 
     from core.dsh_chat_model import DshChatModel
-    from core.llm_provider import get_current_model, reset_provider_switch_state
+    from core.llm_provider import LLMAccessError, get_current_model, reset_provider_switch_state
 
     calls = {"n": 0}
 
@@ -99,11 +99,10 @@ def test_dsh_chat_model_retries_after_freellm_model_switch(monkeypatch):
     )
 
     model = DshChatModel(model_name="qwen3.8-27b")
-    result = model.invoke([HumanMessage(content="ping")])
-    assert calls["n"] == 2
-    assert "同供应商模型" in result.content
-    assert "ok:ping" in result.content
-    assert get_current_model() != "qwen3.8-27b"
+    with pytest.raises(LLMAccessError):
+        model.invoke([HumanMessage(content="ping")])
+    assert calls["n"] == 1
+    assert get_current_model() == "qwen3.8-27b"
     reset_provider_switch_state()
 
 
@@ -127,94 +126,45 @@ def test_get_chat_llm_does_not_silently_fall_back(monkeypatch):
             get_chat_llm(temperature=0.1)
 
 
-def test_augmented_executor_enters_dsh(monkeypatch):
+def test_base_agent_is_one_harness_turn(monkeypatch):
     monkeypatch.setenv("AI_RUNTIME", "dsh")
     import asyncio
 
-    from langchain_core.messages import HumanMessage
+    from agents.base.bot import BaseAgent
 
     class _Tool:
         name = "generate_image"
         description = "Generate an image"
 
-    tool = _Tool()
     seen: dict = {}
 
     class _Result:
         final_response = "pong"
         finish_reason = "stop"
 
-    async def _fake_turn(*args, **kwargs):
-        seen["system_prompt"] = kwargs.get("system_prompt")
-        seen["tool_names"] = list(kwargs.get("tool_names") or [])
-        seen["called"] = True
+    async def _fake_turn(text, **kwargs):
+        seen.update(kwargs, text=text)
         return _Result()
 
-    def _boom(*args, **kwargs):
-        raise AssertionError("create_react_agent must not run when AI_RUNTIME=dsh")
-
     monkeypatch.setattr("core.dsh_runtime.arun_agent_turn", _fake_turn)
-    monkeypatch.setattr("core.augmented_llm.safe_tool", lambda item: item)
-    monkeypatch.setattr("langgraph.prebuilt.create_react_agent", _boom)
 
-    from core.augmented_llm import build_augmented_executor
-
-    executor = build_augmented_executor(
-        system_prompt="You are the media agent. Keep this role.",
-        extra_tools=[tool],
-        with_memory=False,
-        with_rag=False,
-        with_history=False,
-        with_skills=False,
-        agent_id="media_agent",
-    )
-    result = asyncio.run(executor.ainvoke({"messages": [HumanMessage(content="ping")]}))
-    assert seen.get("called") is True
+    agent = BaseAgent("Media", "You are the media agent. Keep this role.", agent_id="media_agent")
+    agent.add_skill([_Tool()])
+    assert asyncio.run(agent.arun("ping", conversation_id="thread-1")) == "pong"
+    assert seen["text"] == "ping" and seen["conversation_id"] == "thread-1"
     assert "You are the media agent. Keep this role." in seen["system_prompt"]
-    assert "generate_image" in seen["system_prompt"]
-    assert seen["tool_names"] == ["generate_image", "search_web"]
-    assert "bony_call_tool" not in seen["tool_names"]
-    assert result["final_response"] == "pong"
-
-
-def test_planning_executor_enters_dsh(monkeypatch):
-    monkeypatch.setenv("AI_RUNTIME", "dsh")
-    import asyncio
-
-    seen: dict = {}
-
-    async def _fake_turn(**kwargs):
-        seen["agent_id"] = kwargs.get("agent_id")
-        seen["tools"] = list(kwargs.get("tools") or [])
-        return {"final_response": "step-ok", "messages": []}
-
-    def _boom(*args, **kwargs):
-        raise AssertionError("planning executor must not use create_react_agent")
-
-    monkeypatch.setattr("core.augmented_llm._ainvoke_dsh_agent", _fake_turn)
-    monkeypatch.setattr("langgraph.prebuilt.create_react_agent", _boom)
-
-    from agents.planning_bot import get_step_executor_node
-
-    step = get_step_executor_node("test-key")
-    result = asyncio.run(step({"input": "x", "plan": ["draw one image"], "past_steps": [], "response": ""}))
-    assert seen["agent_id"] == "planning_executor"
-    assert any(getattr(tool, "name", "") == "generate_image" for tool in seen["tools"])
-    assert result["past_steps"][0][1] == "step-ok"
-    assert result["plan"] == []
+    assert "generate_image" in seen["tool_names"] and "search_web" in seen["tool_names"]
+    assert not {"bony_call_tool", "bony_list_tools", "search_memory"} & set(seen["tool_names"])
 
 
 def test_get_chat_llm_legacy(monkeypatch):
     monkeypatch.setenv("AI_RUNTIME", "legacy")
-    monkeypatch.setenv("LLM_PROVIDER", "alibaba")
-    monkeypatch.setenv("ALIBABA_API_KEY", "sk-legacy-test-key")
-    from core.llm_provider import get_chat_llm
+    from core.llm_provider import LLMAccessError, get_chat_llm
 
     with patch("langchain_openai.ChatOpenAI") as mock_chat:
-        mock_chat.return_value = MagicMock(name="ChatOpenAI")
-        llm = get_chat_llm(temperature=0.2)
-        mock_chat.assert_called_once()
-        assert llm is mock_chat.return_value
+        with pytest.raises(LLMAccessError, match="DeepSeek Harness"):
+            get_chat_llm(temperature=0.2)
+        mock_chat.assert_not_called()
 
 
 def test_provider_patch_uses_shipped_llm_pi_ai(monkeypatch, tmp_path):
@@ -286,39 +236,34 @@ def test_provider_patch_deepseek_base_url_override(monkeypatch, tmp_path):
 
 
 def test_custom_deepseek_gateway_defaults_to_listed_text_model(monkeypatch):
-    """自建网关没有官方 id 时，未设置 LLM_MODEL 应使用分组里实际提供的文本模型。"""
+    """自建网关未设置 LLM_MODEL 时不猜测型号，也不把官方目录当成网关可用列表。"""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://203.0.113.10:18888/v1")
-    from core.llm_provider import (
-        PROVIDERS,
-        deepseek_chat_catalog,
-        deepseek_selectable_models,
-        get_current_model,
-    )
+    from core.dsh_catalog import catalog
+    from core.llm_provider import PROVIDERS, deepseek_selectable_models, get_current_model
 
-    assert get_current_model() == "DeepSeek-Flash-1214"
-    catalog = {row["id"]: row for row in deepseek_chat_catalog()}
-    assert catalog["DeepSeek-Flash-1214"]["available"] is True
-    assert catalog["deepseek-flash"]["available"] is False
-    assert catalog["deepseek-v4-pro"]["available"] is False
-    assert "当前 base URL 不可用" in catalog["deepseek-flash"]["note"]
-    assert "DeepSeek-V4.1-Flash-1017" not in catalog
-    assert deepseek_selectable_models() == ["DeepSeek-Flash-1214"]
-    assert PROVIDERS["deepseek"].default_model == "deepseek-flash"
-    assert PROVIDERS["deepseek"].available_models == ["deepseek-flash", "deepseek-v4-pro"]
+    snapshot = catalog()
+    assert get_current_model() == ""
+    assert snapshot["source"] == "configured"
+    assert "deepseek-flash" not in snapshot["models"]
+    assert deepseek_selectable_models() == []
+    assert PROVIDERS["deepseek"].available_models == []
 
 
 def test_official_deepseek_catalog_stays_when_base_url_is_official(monkeypatch):
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.delenv("DEEPSEEK_BASE_URL", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "deepseek")
-    from core.llm_provider import deepseek_chat_catalog, get_current_model
+    from core.dsh_catalog import catalog, official_catalog
+    from core.llm_provider import get_current_model
 
-    assert get_current_model() == "deepseek-flash"
-    catalog = deepseek_chat_catalog()
-    assert [row["id"] for row in catalog] == ["deepseek-flash", "deepseek-v4-pro"]
-    assert all(row["available"] for row in catalog)
+    default, rows = official_catalog()
+    snapshot = catalog()
+    assert snapshot["source"] == "harness"
+    assert get_current_model() == default
+    assert snapshot["models"] == [row["id"] for row in rows]
+    assert default in snapshot["models"]
 
 
 def test_explicit_llm_model_is_not_rewritten_on_custom_gateway(monkeypatch):
@@ -349,9 +294,9 @@ _CHAT_PROVIDERS = {
     "deepseek": {
         "env": "DEEPSEEK_API_KEY",
         "base": "https://api.deepseek.com/v1",
-        "default": "deepseek-flash",
-        "count": 2,
-        "absent": ("deepseek-chat", "deepseek-reasoner", "deepseek-v3.2"),
+        "default": "",
+        "count": 0,
+        "absent": ("deepseek-chat", "deepseek-reasoner", "deepseek-v3.2", "deepseek-flash"),
     },
     "bytedance": {
         "env": "ARK_API_KEY",
@@ -405,7 +350,8 @@ def test_seven_chat_providers_register_once_on_llm_pi_ai(monkeypatch, tmp_path):
         assert cfg.api_key_env == expect["env"], pid
         assert cfg.base_url.rstrip("/") == expect["base"], pid
         assert cfg.default_model == expect["default"], pid
-        assert cfg.default_model in cfg.available_models, pid
+        if pid != "deepseek":
+            assert cfg.default_model in cfg.available_models, pid
         assert len(cfg.available_models) == expect["count"], pid
         assert len(set(cfg.available_models)) == expect["count"], pid
         for retired in expect["absent"]:
@@ -413,6 +359,11 @@ def test_seven_chat_providers_register_once_on_llm_pi_ai(monkeypatch, tmp_path):
 
         monkeypatch.setenv("LLM_PROVIDER", pid)
         route, model, _key, _max = resolve_dsh_provider_model()
+        if pid == "deepseek":
+            from core.dsh_catalog import official_catalog
+            assert route == "deepseek-official"
+            assert model == official_catalog()[0]
+            continue
         assert route == f"bony-{pid}", pid
         assert model == expect["default"], pid
 
@@ -507,7 +458,7 @@ def test_legacy_missing_openrouter_key_does_not_construct_chatopenai(monkeypatch
     from core.llm_provider import LLMAccessError, get_chat_llm
 
     with patch("langchain_openai.ChatOpenAI") as mock_chat:
-        with pytest.raises(LLMAccessError, match="OPENROUTER_API_KEY"):
+        with pytest.raises(LLMAccessError, match="DeepSeek Harness"):
             get_chat_llm(temperature=0.2)
         mock_chat.assert_not_called()
 
@@ -598,9 +549,8 @@ def test_allowed_tools_use_public_mcp_names():
     assert mcp_public_tool_name("bony_call_tool") == ""
     text, count = _append_tool_allowlist("sys", [_Tool()])
     assert count == 1
-    assert "mcp__bony__generate_image" in text
-    assert "generate_image," not in text
-    assert "unknown tool" in text
+    assert "mcp__bony__generate_image" not in text
+    assert "实际注册名" in text
 
 
 def test_harness_profiles_pin_jsonl_session_compression(tmp_path):
@@ -702,8 +652,10 @@ def test_mcp_client_patch_is_inserted(monkeypatch, tmp_path):
 def test_discover_langchain_tools_finds_web_search():
     from services.bony_tools_mcp_server import discover_langchain_tools
 
-    tools = discover_langchain_tools(extra_modules=["tools.web_search_tools", "tools.rag_tools"])
-    assert "search_web" in tools or any("search" in n for n in tools)
+    tools = discover_langchain_tools()
+    assert "search_web" in tools
+    assert "douyin_cli_status" in tools
+    assert "bony_call_tool" not in tools
     assert len(tools) >= 1
 
 
@@ -723,8 +675,8 @@ def test_harness_pool_reuses_client_until_provider_or_tools_change(monkeypatch, 
         def close(self):
             self.closed = True
 
-    def _create(self, *, profile, cwd, with_mcp, allow_id=""):
-        harness = _Harness(f"{profile}:{allow_id}")
+    def _create(self, *, profile, cwd, with_mcp, allow_id="", model=None, system_prompt=None):
+        harness = _Harness(f"{profile}:{allow_id}:{model or ''}")
         created.append(harness)
         return harness
 
@@ -746,6 +698,8 @@ def test_harness_pool_reuses_client_until_provider_or_tools_change(monkeypatch, 
     again = pool.get(profile="sdk-minimal", with_mcp=False)
     assert minimal is again
     assert minimal is not first
+    vision = pool.get(profile="sdk-minimal", with_mcp=False, model="Vision-X")
+    assert vision is not minimal and vision is pool.get(profile="sdk-minimal", with_mcp=False, model="Vision-X")
 
     state["fp"] = "zhipu|glm-4-plus|abc|http://base"
     rebuilt = pool.get(profile="sdk", with_mcp=True, tool_names=["generate_image", "edit_image"])
@@ -759,13 +713,11 @@ def test_douyin_cli_tools_are_on_the_harness_bridge(monkeypatch, tmp_path):
     from core.dsh_runtime import publish_tool_allowlist
     from services.bony_tools_mcp_server import (
         _TOOL_CATALOG,
-        _TOOL_MODULES,
         allow_names_from_token,
         tool_call_allowed,
         visible_tool_names,
     )
 
-    assert "tools.douyin_cli_tools" in _TOOL_MODULES
     assert "douyin_cli_status" in _TOOL_CATALOG
     assert "douyin_cli_video_list" in _TOOL_CATALOG
     assert "不能上传" in (_TOOL_CATALOG["douyin_cli_status"].description or "")
@@ -773,7 +725,6 @@ def test_douyin_cli_tools_are_on_the_harness_bridge(monkeypatch, tmp_path):
     allowed = allow_names_from_token(token)
     catalog = ["publish_content", "douyin_cli_status", "douyin_cli_video_list", "bony_call_tool"]
     assert visible_tool_names(catalog, allowed) == [
-        "publish_content",
         "douyin_cli_status",
         "douyin_cli_video_list",
     ]
@@ -798,7 +749,7 @@ def test_meta_tools_never_join_an_agent_allowlist(monkeypatch, tmp_path):
     assert allowed == {"generate_image"}
     catalog = ["generate_image", "bony_call_tool", "bony_list_tools", "search_web"]
     assert visible_tool_names(catalog, allowed) == ["generate_image"]
-    assert visible_tool_names(catalog, None) == ["generate_image", "search_web"]
+    assert visible_tool_names(catalog, None) == []
     assert not tool_call_allowed("bony_call_tool", allowed | {"bony_call_tool"})
     assert not tool_call_allowed("bony_call_tool", None)
     patch = write_mcp_patch(token).read_text(encoding="utf-8")
@@ -822,14 +773,14 @@ def test_mcp_allowlist_hides_other_agent_tools(monkeypatch, tmp_path):
     assert tool_call_allowed("generate_image", allowed)
     assert not tool_call_allowed("search_web", allowed)
     assert not tool_call_allowed("bony_call_tool", allowed)
-    assert tool_call_allowed("search_web", None)
+    assert not tool_call_allowed("search_web", None)
 
     class _Request:
         query_params = {"allow": token}
         headers = {}
 
     assert allow_names_from_request(_Request()) == allowed
-    assert allow_names_from_request(None) is None
+    assert allow_names_from_request(None) == set()
     patch = write_mcp_patch(token).read_text(encoding="utf-8")
     assert f"allow={token}" in patch
 
@@ -1103,99 +1054,18 @@ def test_agent_turn_does_not_forward_timezone(monkeypatch):
             seen["kwargs"] = kwargs
             return "ok"
 
-    monkeypatch.setattr("core.dsh_runtime._POOL.get", lambda **kwargs: _Harness())
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _lease(**kwargs):
+        yield _Harness()
+
+    monkeypatch.setattr("core.dsh_runtime._POOL.lease", _lease)
     from core.dsh_runtime import run_agent_turn
 
     assert run_agent_turn("hi", time_zone="Asia/Shanghai") == "ok"
     assert seen["kwargs"]["session_id"]
     assert "time_zone" not in seen["kwargs"]
-
-
-def test_routing_judgment_uses_dsh_sdk_minimal_not_chatopenai(monkeypatch):
-    """Agent/supervisor routing completions go through DshChatModel, even if AI_RUNTIME=legacy."""
-    import asyncio
-    import inspect
-
-    import langchain_openai
-
-    monkeypatch.setenv("AI_RUNTIME", "legacy")
-
-    def _boom(*args, **kwargs):
-        raise AssertionError("routing must not construct ChatOpenAI")
-
-    monkeypatch.setattr(langchain_openai, "ChatOpenAI", _boom)
-
-    opened: list[dict] = []
-
-    class _Harness:
-        def run(self, text, **kwargs):
-            opened.append({"text": text, "run_kwargs": kwargs})
-            if "只输出 JSON" in text:
-                return type("R", (), {
-                    "final_response": (
-                        '{"next_agent":"reviewer_agent","reason":"review",'
-                        '"done":false,"guidance":"check"}'
-                    ),
-                })()
-            return type("R", (), {"final_response": "copywriter_agent"})()
-
-    def fake_get(*, profile, cwd=None, with_mcp=False, tool_names=None):
-        owners = [
-            type(frame.frame.f_locals["self"]).__name__
-            for frame in inspect.stack()
-            if frame.frame.f_locals.get("self") is not None
-        ]
-        opened.append({"profile": profile, "with_mcp": with_mcp, "owners": owners})
-        return _Harness()
-
-    monkeypatch.setattr("core.dsh_runtime._POOL.get", fake_get)
-
-    class _Registry:
-        def list_all(self):
-            return [
-                {
-                    "agent_id": "copywriter_agent",
-                    "description": "文案",
-                    "capabilities": ["copywriting"],
-                },
-                {
-                    "agent_id": "creative_agent",
-                    "description": "全能",
-                    "capabilities": ["chat"],
-                },
-            ]
-
-    monkeypatch.setattr("agents.registry.AgentRegistry", lambda: _Registry())
-
-    from agents.orchestrator import _llm_supervisor_decision
-    from agents.router import IntentRouter
-
-    router = IntentRouter(available_agent_ids=["copywriter_agent", "creative_agent"])
-    route = asyncio.run(router._llm_route("xyzzy plugh routing probe"))
-    assert route.agent_id == "copywriter_agent"
-    assert route.reason == "llm_classification"
-
-    decision = asyncio.run(
-        _llm_supervisor_decision(
-            available_agents=["reviewer_agent", "copywriter_agent"],
-            user_text="写一段文案",
-            completed=["copywriter_agent"],
-            last_agent="copywriter_agent",
-            last_content="草稿",
-        )
-    )
-    assert decision is not None
-    assert decision["next_agent"] == "reviewer_agent"
-
-    profiles = [item for item in opened if "profile" in item]
-    assert len(profiles) == 2
-    assert all(item["profile"] == "sdk-minimal" and item["with_mcp"] is False for item in profiles)
-    assert all("DshChatModel" in item["owners"] for item in profiles)
-
-    texts = [item["text"] for item in opened if "text" in item]
-    assert any("只需回复 Agent ID" in text for text in texts)
-    assert any("只输出 JSON" in text for text in texts)
-    assert all("time_zone" not in item["run_kwargs"] for item in opened if "run_kwargs" in item)
 
 
 def test_rate_limit_names_freellm_and_does_not_switch_to_empty_key(monkeypatch):
@@ -1342,15 +1212,10 @@ def test_one_switch_when_another_provider_already_has_a_key(monkeypatch):
     reason = LLMAccessError(429, "FreeLLMAPI（freellm）的模型 qwen3.8-27b 正在冷却，已停止调用。")
     try:
         target = try_one_provider_switch(reason)
-        assert target == "deepseek"
-        assert get_provider_id() == "deepseek"
-        assert get_current_model() == PROVIDERS["deepseek"].default_model
-        notice = format_switch_notice(reason, target)
-        assert "deepseek" in notice
-        assert "正在冷却" in notice
-        assert "freellm-test-key" not in notice
-        assert "deepseek-test-key" not in notice
-        assert try_one_provider_switch(reason) is None
+        assert target is None
+        assert get_provider_id() == "freellm"
+        assert "freellm-test-key" not in str(reason)
+        assert "deepseek-test-key" not in str(reason)
     finally:
         reset_provider_switch_state()
 

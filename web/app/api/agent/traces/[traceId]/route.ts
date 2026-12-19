@@ -8,6 +8,7 @@ type RouteContext = {
   }>;
 };
 
+/** Harness turn trace for the chat execution details panel. */
 export async function GET(_: Request, context: RouteContext) {
   try {
     const { traceId } = await context.params;
@@ -19,7 +20,7 @@ export async function GET(_: Request, context: RouteContext) {
     }
 
     const response = await fetch(
-      `${getBackendBaseUrl()}/multi-agent/traces/${encodeURIComponent(traceId)}`,
+      `${getBackendBaseUrl()}/agent/traces/${encodeURIComponent(traceId)}`,
       {
         headers: { Accept: "application/json" },
       },

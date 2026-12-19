@@ -292,8 +292,8 @@ function zhCopy(): ArchitecturePageCopy {
       },
       {
         ...STYLE_MAIN.agents,
-        title: "Agent 层 · LangGraph",
-        subtitle: "Supervisor · Plan-and-Execute · ReAct · 意图路由",
+        title: "Agent 层 · DeepSeek Harness",
+        subtitle: "一次请求 = 一次 Harness 回合 · 受限工具集 · MCP",
         items: ZH_AGENT_ROWS,
       },
       {
@@ -358,8 +358,7 @@ function zhCopy(): ArchitecturePageCopy {
     flowSteps: [
       { icon: "💬", label: "用户输入", sub: "Next.js · /api 代理" },
       { icon: "⚡", label: "FastAPI", sub: "路由 / 鉴权" },
-      { icon: "🔀", label: "意图路由", sub: "router.py" },
-      { icon: "🤖", label: "Agent 编排", sub: "LangGraph" },
+      { icon: "🤖", label: "Harness 回合", sub: "DeepSeek · 受限工具集" },
       { icon: "🔧", label: "工具调用", sub: "原子工具并行" },
       { icon: "🔌", label: "gRPC（可选）", sub: "Go / Rust 解析加速" },
       { icon: "🧠", label: "LLM 推理", sub: "多供应商路由" },
@@ -420,7 +419,7 @@ function zhCopy(): ArchitecturePageCopy {
         icon: "⚡",
         code: `backend/
 ├── main.py                 # FastAPI 入口（REST 路由聚合）
-├── agents/                 # LangGraph：bot(media_agent) · planning · orchestrator · router …
+├── agents/                 # 工具集：bot(media_agent) · chat_service · chat_toolsets …
 │   └── base/               # BaseAgent · message.py
 ├── core/                   # llm_provider · media_models · capabilities · platform_capabilities
 │                           # execution_approval · media_pipeline · research_artifact · prompts/
@@ -509,8 +508,8 @@ function enCopy(): ArchitecturePageCopy {
       },
       {
         ...STYLE_MAIN.agents,
-        title: "Agents · LangGraph",
-        subtitle: "Supervisor · Plan-and-Execute · ReAct · routing",
+        title: "Agents · DeepSeek Harness",
+        subtitle: "One request = one Harness turn · restricted tool set · MCP",
         items: EN_AGENT_ROWS,
       },
       {
@@ -575,8 +574,7 @@ function enCopy(): ArchitecturePageCopy {
     flowSteps: [
       { icon: "💬", label: "User input", sub: "Next.js · /api proxy" },
       { icon: "⚡", label: "FastAPI", sub: "Routing · auth" },
-      { icon: "🔀", label: "Intent routing", sub: "router.py" },
-      { icon: "🤖", label: "Agent orchestration", sub: "LangGraph" },
+      { icon: "🤖", label: "Harness turn", sub: "DeepSeek · restricted tools" },
       { icon: "🔧", label: "Tool calls", sub: "Parallel tools" },
       { icon: "🔌", label: "gRPC (optional)", sub: "Go / Rust parsers" },
       { icon: "🧠", label: "LLM inference", sub: "Multi-provider" },
@@ -630,7 +628,7 @@ function enCopy(): ArchitecturePageCopy {
         icon: "⚡",
         code: `backend/
 ├── main.py                 # FastAPI entry (REST surface)
-├── agents/                 # LangGraph: bot(media_agent) · planning · orchestrator · router …
+├── agents/                 # Tool bundles: bot(media_agent) · chat_service · chat_toolsets …
 │   └── base/               # BaseAgent · message.py
 ├── core/                   # llm_provider · media_models · capabilities · platform_capabilities
 │                           # execution_approval · media_pipeline · research_artifact · prompts/

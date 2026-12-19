@@ -4,7 +4,7 @@
 
 1. 截取 Playwright 视口 PNG  
 2. 视觉 LLM 规划 **一个** 下一步动作  
-3. （可选）UI-TARS grounding 将自然语言描述 → 坐标  
+3. （可选）Harness 视觉模型 grounding 将自然语言描述 → 坐标  
 4. `PlaywrightBrowserACI` 在浏览器内执行（**无** `pyautogui`）  
 5. （可选）Reflection 复盘  
 6. 通过 `task_manager` 写入 `metadata.computer_use`，前端每 2s 轮询  
@@ -18,30 +18,16 @@
 - **agent_s**：`backend/services/agent_s/` 单步截图循环  
 - **legacy**：原 `computer_use_service.py` 批量 JSON 规划  
 
-## UI-TARS Grounding（完整视觉定位）
+## Grounding（视觉定位）
+
+Grounding 与其他视觉调用一样走 DeepSeek Harness：`sdk-minimal` 一次补全，截图作为原生 image content block，模型取 `LLM_VISION_MODEL`。没有配置视觉模型时 grounding 关闭，走 Playwright fallback。不再直连独立的 UI-TARS / vLLM 端点（原 `COMPUTER_USE_GROUND_URL` / `_MODEL` / `_API_KEY` 已移除）。
 
 | 环境变量 | 说明 | 默认 |
 |----------|------|------|
-| `COMPUTER_USE_GROUND_URL` | OpenAI 兼容 HTTP 端点（vLLM/TGI/HF） | 空（禁用，走 Playwright fallback） |
-| `COMPUTER_USE_GROUND_MODEL` | 如 `ui-tars-1.5-7b` | `ui-tars-1.5-7b` |
 | `COMPUTER_USE_GROUND_WIDTH` | 坐标分辨率宽 | `1920` |
 | `COMPUTER_USE_GROUND_HEIGHT` | 坐标分辨率高 | `1080` |
-| `COMPUTER_USE_GROUND_API_KEY` | 可选 Bearer Token | 空 |
 
 坐标从 grounding 分辨率缩放到 Playwright 视口（默认 1280×800）。
-
-### 本地部署 UI-TARS（示例）
-
-```bash
-# 示例：vLLM 部署 ByteDance/UI-TARS-1.5-7B
-# pip install vllm  # 在 GPU 机器上
-# vllm serve ByteDance/UI-TARS-1.5-7B --port 8080
-
-export COMPUTER_USE_GROUND_URL=http://localhost:8080
-export COMPUTER_USE_GROUND_MODEL=ui-tars-1.5-7b
-export COMPUTER_USE_GROUND_WIDTH=1920
-export COMPUTER_USE_GROUND_HEIGHT=1080
-```
 
 ## 其他环境变量
 

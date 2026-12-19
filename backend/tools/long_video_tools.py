@@ -29,7 +29,7 @@ from utils.logger import setup_logger
 from utils.task_manager import task_manager
 
 from core.llm_provider import get_chat_llm
-from tools.media_common import OUTPUT_DIR, get_video_duration
+from tools.media_common import OUTPUT_DIR, _get_provider_api_key, get_video_duration
 from tools.video_tools import _dashscope_generate_video
 
 logger = setup_logger("long_video_tools")
@@ -839,9 +839,10 @@ def produce_long_video(prompt: str, duration_sec: int = 30, style: str = "cinema
     if not cleaned:
         return "❌ 请提供清晰的创意描述后再生成长视频。"
 
-    from tools.media_auth import deepseek_media_unavailable
+    if not (_get_provider_api_key("alibaba") or "").strip():
+        from tools.media_auth import missing_key_message
 
-    return deepseek_media_unavailable("long_video")
+        return missing_key_message("video", "长视频分段生成")
 
     bounded = max(
         DEFAULT_SEGMENT_SECONDS,

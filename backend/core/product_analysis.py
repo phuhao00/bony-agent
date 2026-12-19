@@ -7,7 +7,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from core.llm_provider import get_chat_llm, get_current_model, get_llm_kwargs, get_provider_id
+from core.llm_provider import get_chat_llm, get_current_model, get_provider_id
 from core.pm_skill_loader import load_pm_skill_bundle
 from tools.web_search_tools import execute_web_search_sync
 from utils.logger import setup_logger
@@ -29,11 +29,9 @@ _PM_SYSTEM = """你是资深产品经理与增长运营专家，擅长：
 
 
 def _llm_runtime_snapshot(temperature: float) -> Dict[str, Any]:
-    pid = get_provider_id()
-    kwargs = get_llm_kwargs(temperature=temperature)
     return {
-        "provider": pid,
-        "model": kwargs.get("model") or get_current_model(),
+        "provider": get_provider_id(),
+        "model": get_current_model(),
         "temperature": temperature,
     }
 

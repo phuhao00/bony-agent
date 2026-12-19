@@ -12,7 +12,6 @@ import os
 import json
 from typing import Optional, List
 from langchain.tools import tool
-from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from utils.logger import setup_logger
 

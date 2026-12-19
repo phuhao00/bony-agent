@@ -42,11 +42,12 @@ def test_custom_gateway_rejects_official_ids_not_in_group(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://203.0.113.10:18888/v1")
     from core.llm_provider import LLMAccessError, guard_chat_provider_update
 
+    monkeypatch.setenv("LLM_MODEL", "DeepSeek-Flash-1214")
     assert guard_chat_provider_update("deepseek", "DeepSeek-Flash-1214") == "deepseek"
     for blocked in ("deepseek-flash", "deepseek-v4-pro", "DeepSeek-V4.1-Flash-1017"):
         with pytest.raises(LLMAccessError) as exc:
             guard_chat_provider_update(None, blocked)
-        assert exc.value.safe_message == "目前只开放 DeepSeek-Flash-1214。"
+        assert "当前 DeepSeek 目录" in exc.value.safe_message
 
 
 def test_official_api_still_accepts_catalog_ids(monkeypatch):

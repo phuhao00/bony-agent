@@ -74,11 +74,6 @@ def _build_agent() -> BaseAgent:
     return agent
 
 
-def get_trend_analyst_agent(api_key: str):
-    """返回 executor (保持向后兼容)"""
-    logger.info("[trend_analyst_agent] get_trend_analyst_agent() → executor")
-    return _build_agent().get_executor(api_key)
-
 
 def get_trend_analyst_base_agent(api_key: str = "") -> BaseAgent:
     """返回 BaseAgent 实例 (供注册表和 Orchestrator 使用)"""

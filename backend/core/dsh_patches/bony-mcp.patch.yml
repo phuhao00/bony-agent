@@ -1,7 +1,7 @@
 # Mount bony-agent LangChain tools for the sdk profile.
 # The shipped sdk bundle has no bony-mcp-client entry. A bare id overlay is
 # skipped ("entry not found") and the model never sees these tools.
-# Insert once. 0.3.0-rc.2 mcp-client has no toolLoading field.
+# Eager discovery: tools/list is already narrowed to one application bundle.
 # Port is rewritten at runtime by core/dsh_runtime.py when BONY_TOOLS_MCP_PORT differs.
 - insert:
     - id: bony-mcp-client
@@ -12,7 +12,7 @@
         url: http://127.0.0.1:36850/mcp
         toolCallTimeoutMs: 600000
         startupTimeoutMs: 30000
-        failOnStartupError: false
+        failOnStartupError: true
         reconnect:
           enabled: true
           initialDelayMs: 500

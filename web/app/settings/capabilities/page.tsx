@@ -58,7 +58,7 @@ const PROVIDER_META: Record<
     icon: "🔮",
     color: "from-purple-500 to-violet-600",
     site: "https://platform.deepseek.com/",
-    desc: "官方 deepseek-flash / deepseek-v4-pro；自建网关只用分组里的文本模型 · DEEPSEEK_API_KEY",
+    desc: "模型目录来自已安装的 Harness；自建网关只在手动刷新后列出其 DeepSeek 模型 · DEEPSEEK_API_KEY",
   },
   bytedance: {
     icon: "🔥",

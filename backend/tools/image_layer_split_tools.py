@@ -357,41 +357,23 @@ def _vision_chat_completion(
     max_tokens: int = 2400,
     label: str = "vision",
 ) -> tuple[str, Dict[str, Any]]:
-    """Call vision model via resolve_vision_credentials (DashScope Qwen-VL aware)."""
-    from openai import OpenAI
-    from core.llm_provider import resolve_vision_credentials
+    """Run one Harness vision turn on the configured image-input model."""
+    from core.dsh_runtime import run_vision_completion
+    from core.llm_provider import deepseek_vision_model, get_provider_id
 
-    provider_id, model, key, cfg = resolve_vision_credentials()
+    del max_tokens  # output length belongs to the Harness profile
+    provider_id = get_provider_id()
+    model = deepseek_vision_model() if provider_id == "deepseek" else ""
     meta = {
         "provider": provider_id,
         "model": model,
-        "base_url": cfg.base_url,
+        "runtime": "deepseek-harness",
         "ok": False,
         "error": None,
     }
-    if not key:
-        meta["error"] = (
-            "视觉 API Key 未配置；通义请设置 DASHSCOPE_API_KEY 或 ALIBABA_API_KEY"
-        )
-        logger.warning("[layer_split] %s skipped: %s", label, meta["error"])
-        return "", meta
-
     data_uri = _image_to_vision_data_uri(image_path)
     try:
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                    {"type": "text", "text": prompt},
-                ],
-            }],
-            max_tokens=max_tokens,
-            temperature=0,
-        )
-        raw = (resp.choices[0].message.content or "").strip()
+        raw = run_vision_completion(prompt, [data_uri])
         meta["ok"] = bool(raw)
         logger.info(
             "[layer_split] %s provider=%s model=%s chars=%d",

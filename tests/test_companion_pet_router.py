@@ -47,8 +47,9 @@ def test_pet_stage_from_care():
 
 
 def test_classify_pet_route_short_chat(monkeypatch):
+    # Casual chat is a Harness turn even when a local Ollama is running.
     monkeypatch.setattr("agents.pet_router.is_ollama_available", lambda: True)
-    assert classify_pet_route("你好呀") == "local"
+    assert classify_pet_route("你好呀") == "cloud"
 
 
 def test_classify_pet_route_agent_tools(monkeypatch):
@@ -143,10 +144,10 @@ def test_classify_pet_route_generate_image_uses_agent(monkeypatch):
     assert looks_like_pet_agent("帮我生成一张赛博朋克海报")
 
 
-def test_classify_pet_route_casual_chat_stays_local(monkeypatch):
+def test_classify_pet_route_casual_chat_is_harness_chat(monkeypatch):
     monkeypatch.setattr("agents.pet_router.is_ollama_available", lambda: True)
-    assert classify_pet_route("你好呀") == "local"
-    assert classify_pet_route("今天有点累") == "local"
+    assert classify_pet_route("你好呀") == "cloud"
+    assert classify_pet_route("今天有点累") == "cloud"
 
 
 def test_classify_pet_route_long_text(monkeypatch):
@@ -234,17 +235,21 @@ def test_get_wake_payload_default_name():
 async def test_pet_chat_stream_metadata(monkeypatch):
     from agents.pet_service import stream_pet_chat
 
-    async def fake_local(*, system, user_text, route, streaming):
-        yield '{"action":"talking","text":"嗨","mood":"happy","tool_hint":null}'
+    turns = []
+
+    async def fake_turn(**kwargs):
+        turns.append(kwargs)
+        yield {"type": "final", "response": '{"action":"talking","text":"嗨","mood":"happy","tool_hint":null}'}
 
     monkeypatch.setattr("agents.pet_router.is_ollama_available", lambda: True)
-    monkeypatch.setattr("agents.pet_service._invoke_local_or_cloud", fake_local)
+    monkeypatch.setattr("agents.pet_service.stream_dsh_agent_events", fake_turn)
     monkeypatch.setattr("agents.pet_service._prefetch_memory", lambda *a, **k: "")
     monkeypatch.setattr("agents.pet_service.get_companion_state", lambda: {"persona": {}, "pet": {}, "growth": {}, "mood": {}})
     monkeypatch.setattr("agents.pet_service.patch_companion_state", lambda *a, **k: {})
 
     events = []
-    async for line in stream_pet_chat(messages=[], user_input="你好"):
+    history = [{"role": "user", "content": "旧消息"}, {"role": "assistant", "content": "旧回复"}]
+    async for line in stream_pet_chat(messages=history, user_input="你好"):
         if line.startswith("data:"):
             events.append(json.loads(line[5:].strip()))
 
@@ -252,6 +257,11 @@ async def test_pet_chat_stream_metadata(monkeypatch):
     assert "metadata" in types
     assert "pet_response" in types
     assert events[-1]["type"] == "done"
+    # The pet continues its native session: only this turn's input, no replayed history.
+    [turn] = turns
+    assert turn["conversation_id"] == "pet:desktop-pet" and turn["tools"] == []
+    assert turn["user_text"].endswith("你好") and "旧" not in turn["user_text"]
+    assert "当前心情" not in turn["system_prompt"]
 
 
 def test_pet_transcribe_rejects_empty():

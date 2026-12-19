@@ -522,10 +522,6 @@ def generate_video(prompt: str) -> str:
     视频生成需要较长时间，请耐心等待。
     返回生成的视频 URL 和本地保存路径。
     """
-    from tools.media_auth import deepseek_media_unavailable
-
-    return deepseek_media_unavailable("video")
-
     from core.media_models import get_current_media_model
 
     # 从媒体模型注册表获取用户选中的视频模型
@@ -849,9 +845,6 @@ def generate_video_from_image(image_url: str, prompt: str = "") -> str:
     Returns:
         生成的视频URL和本地保存路径
     """
-    from tools.media_auth import deepseek_media_unavailable
-
-    return deepseek_media_unavailable("video")
     return generate_video_from_image_internal(image_url, prompt)
 
 
@@ -859,10 +852,6 @@ def generate_video_from_image(image_url: str, prompt: str = "") -> str:
 
 def generate_video_internal(prompt: str) -> Dict:
     """内部视频生成函数，使用完整的统一媒体模型获取策略返回结构化结果"""
-    from tools.media_auth import deepseek_media_unavailable
-
-    return {"success": False, "error": deepseek_media_unavailable("video")}
-
     from core.media_models import get_current_media_model
     selected = get_current_media_model("video")
     api_type = selected.get("api_type", "none")

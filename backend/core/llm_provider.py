@@ -4,7 +4,7 @@
 支持的供应商：
 - zhipu (智谱 AI) — GLM-5.3 等当前文本模型，OpenAI 兼容 /api/paas/v4
 - google (Google AI) — Gemini 系列
-- deepseek — deepseek-flash / deepseek-v4-pro，OpenAI 兼容 /v1
+- deepseek — Harness 原生目录或自定义 OpenAI 兼容网关
 - bytedance (字节火山方舟 / 豆包) — doubao-seed 当前文本模型
 - jimeng (即梦 AI) — 图片/视频；聊天复用火山方舟
 - alibaba (阿里通义千问 / DashScope) — Qwen 当前文本模型，OpenAI 兼容接口
@@ -14,12 +14,14 @@
 - minimax — MiniMax-M3 系列，OpenAI 兼容 /v1
 - freellm — 本机 FreeLLMAPI（OpenAI 兼容 /v1，统一密钥）
 
-通过环境变量 LLM_PROVIDER 切换供应商，默认 alibaba（通义千问 Qwen）。
-通过环境变量 LLM_MODEL 覆盖默认模型。
+主对话只开放 DeepSeek（LLM_PROVIDER 默认 deepseek）。其他供应商的实现保留，
+但 guard_chat_provider_update 不允许切过去。
 
-聊天调用默认走 DeepSeek Harness（见 core.dsh_chat_model / core.dsh_runtime）。
-AI_RUNTIME=legacy 时回退为 OpenAI 兼容 ChatOpenAI 直连。
-供应商凭证与 PROVIDERS 表仍用于 DSH provider patch、embedding、视觉 HTTP。
+DeepSeek 的模型目录不在这里维护：官方地址读已安装 Harness 的 sdk profile，
+自建网关用 LLM_MODEL 和网关自己的 /models（见 core.dsh_catalog）。
+
+所有聊天调用都走 DeepSeek Harness（见 core.dsh_chat_model / core.dsh_runtime），
+没有 ChatOpenAI 回退。PROVIDERS 表仍用于 DSH provider patch、embedding、视觉 HTTP。
 """
 
 import os
@@ -115,9 +117,8 @@ PROVIDERS = {
         name="DeepSeek",
         api_key_env="DEEPSEEK_API_KEY",
         base_url="https://api.deepseek.com/v1/",
-        # 2026-07-24 起 deepseek-chat / deepseek-reasoner 已下线。现行清单只有这两枚。
-        default_model="deepseek-flash",
-        available_models=["deepseek-flash", "deepseek-v4-pro"],
+        default_model="",  # resolved lazily from the installed Harness
+        available_models=[],
         embedding_model="",
         embedding_provider="alibaba",  # DeepSeek 无 embedding，复用通义
     ),
@@ -302,7 +303,6 @@ VISION_MODELS: Dict[str, str] = {
     "zhipu": "glm-5.3-flash",
     "google": "gemini-2.0-flash",
     "openai": "gpt-4o",
-    "deepseek": "deepseek-flash",
     "bytedance": "doubao-seed-2-1-pro-260915",
     "jimeng": "doubao-seed-2-1-pro-260915",
     "openrouter": "google/gemini-4-neon",
@@ -343,7 +343,7 @@ def is_vision_capable_model(model: str) -> bool:
         "vl", "vision", "4v", "gpt-4o", "gemini", "nemotron-nano-2-vl",
         "doubao-1.5-vision", "glm-4v", "glm-5.3-flash",
         "doubao-seed-2", "doubao-seed-evolving",
-        "deepseek-flash", "minimax-m3",
+        "minimax-m3",
         "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl",
     )
     if any(h in m for h in vision_hints):
@@ -351,7 +351,6 @@ def is_vision_capable_model(model: str) -> bool:
     text_only_hints = (
         "qwen-max", "qwen-plus", "qwen-turbo", "qwen-long", "qwen3-max",
         "qwen2.5-72b-instruct", "qwen2.5-32b-instruct", "qwen2.5-14b-instruct",
-        "deepseek-chat", "deepseek-reasoner", "deepseek-v3",
         "glm-4-plus", "glm-4-flash", "glm-4.7", "glm-3-turbo",
         "doubao-1.5-pro", "doubao-seed",
     )
@@ -360,10 +359,31 @@ def is_vision_capable_model(model: str) -> bool:
     return False
 
 
+def deepseek_vision_model() -> str:
+    """Image-input model for Harness vision turns, never guessed.
+
+    On the official endpoint it must carry ``image`` in the Harness catalog's
+    ``inputModalities``. On a custom gateway only ``LLM_VISION_MODEL`` counts.
+    """
+    configured = (os.getenv("LLM_VISION_MODEL") or "").strip()
+    if not deepseek_on_official_api():
+        return configured
+    from core.dsh_catalog import official_catalog
+
+    _default, rows = official_catalog()
+    image_ids = [row["id"] for row in rows if "image" in (row.get("inputModalities") or [])]
+    if configured:
+        return configured if configured in image_ids else ""
+    current = get_current_model()
+    if current in image_ids:
+        return current
+    return image_ids[0] if image_ids else ""
+
+
 def default_vision_model_for_provider(provider_id: Optional[str] = None) -> str:
     pid = _normalize_provider_id(provider_id or get_provider_id())
-    if pid == "deepseek" and not deepseek_on_official_api():
-        return deepseek_default_model()
+    if pid == "deepseek":
+        return deepseek_vision_model()
     return VISION_MODELS.get(pid) or "qwen-vl-max"
 
 
@@ -374,6 +394,8 @@ def get_vision_model(provider_id: Optional[str] = None) -> str:
     绝不返回纯文本对话模型（如 qwen-max / LLM_MODEL）。
     """
     pid = _normalize_provider_id(provider_id or get_provider_id())
+    if pid == "deepseek":
+        return default_vision_model_for_provider(pid)
     override = (os.getenv("LLM_VISION_MODEL") or "").strip()
     chosen: Optional[str] = None
 
@@ -419,6 +441,8 @@ def resolve_vision_credentials() -> tuple[str, str, Optional[str], ProviderConfi
     - Qwen VL 模型自动走 DashScope（ALIBABA_API_KEY / DASHSCOPE_API_KEY）
     - 当前对话 provider 无 Key 时，若配置了通义 Key 则降级使用 alibaba 视觉模型
     """
+    if get_provider_id() == "deepseek":
+        return "deepseek", deepseek_vision_model(), get_api_key("deepseek"), get_provider_config()
     override_pid = (os.getenv("LLM_VISION_PROVIDER") or "").strip()
     pid = _normalize_provider_id(override_pid) if override_pid else get_provider_id()
     model = get_vision_model(pid)
@@ -444,14 +468,13 @@ def resolve_vision_credentials() -> tuple[str, str, Optional[str], ProviderConfi
 
 def get_provider_id() -> str:
     """获取当前供应商 ID"""
-    return _normalize_provider_id(os.getenv("LLM_PROVIDER", "alibaba"))
+    return _normalize_provider_id(os.getenv("LLM_PROVIDER") or "deepseek")
 
 
 def get_current_model() -> str:
     """获取当前使用的模型（支持 LLM_MODEL 覆盖）。
 
-    DeepSeek 在自建网关上的默认 id 与官方 api.deepseek.com 不同；
-    未显式设置 LLM_MODEL 时用当前 base URL 下真正能调用的 id。
+    自建网关不猜测默认型号。
     """
     custom_model = os.getenv("LLM_MODEL", "").strip()
     if custom_model:
@@ -483,210 +506,6 @@ def get_alibaba_base_url() -> str:
     if not raw.endswith("/"):
         raw += "/"
     return raw
-
-
-def _looks_like_maas_workspace_url(base_url: str) -> bool:
-    return "maas.aliyuncs.com" in (base_url or "").lower()
-
-
-def _normalize_maas_chat_completion(payload: dict) -> dict:
-    """
-    部分 Model Studio / 工作区网关返回简化体 {"text","finish_reason"}，
-    而非 OpenAI ChatCompletion；规范化后供 SDK / LangChain 解析。
-    """
-    if not isinstance(payload, dict):
-        return payload
-    choices = payload.get("choices")
-    if isinstance(choices, list) and choices:
-        return payload
-    text = payload.get("text")
-    if text is None:
-        output = payload.get("output")
-        if isinstance(output, dict):
-            text = output.get("text") or output.get("content")
-        elif isinstance(output, str):
-            text = output
-    if text is None:
-        return payload
-    return {
-        "id": payload.get("id") or "chatcmpl-maas",
-        "object": "chat.completion",
-        "created": payload.get("created") or int(time.time()),
-        "model": payload.get("model") or get_current_model(),
-        "choices": [
-            {
-                "index": 0,
-                "finish_reason": payload.get("finish_reason") or "stop",
-                "message": {"role": "assistant", "content": text},
-            }
-        ],
-        "usage": payload.get("usage")
-        or {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-    }
-
-
-def _rebuild_maas_httpx_response(request, response, raw: bytes, content: bytes):
-    import httpx
-
-    # response.read() 已解压；去掉编码头，避免二次 gzip 解码失败
-    headers = {
-        k: v
-        for k, v in response.headers.items()
-        if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
-    }
-    headers["content-length"] = str(len(content))
-    headers["content-type"] = "application/json; charset=utf-8"
-    return httpx.Response(
-        status_code=response.status_code,
-        headers=headers,
-        content=content,
-        request=request,
-        extensions=response.extensions,
-    )
-
-
-def _request_wants_stream(request) -> bool:
-    import json as _json
-
-    try:
-        body = request.content or b""
-        if not body:
-            return False
-        data = _json.loads(body.decode("utf-8"))
-        return bool(isinstance(data, dict) and data.get("stream"))
-    except Exception:
-        return False
-
-
-def _completion_to_sse(normalized: dict) -> bytes:
-    import json as _json
-
-    choice = (normalized.get("choices") or [{}])[0]
-    message = choice.get("message") or {}
-    text = message.get("content") or ""
-    finish = choice.get("finish_reason") or "stop"
-    model = normalized.get("model") or get_current_model()
-    cid = normalized.get("id") or "chatcmpl-maas"
-    created = normalized.get("created") or int(time.time())
-    chunk1 = {
-        "id": cid,
-        "object": "chat.completion.chunk",
-        "created": created,
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "delta": {"role": "assistant", "content": text},
-                "finish_reason": None,
-            }
-        ],
-    }
-    chunk2 = {
-        "id": cid,
-        "object": "chat.completion.chunk",
-        "created": created,
-        "model": model,
-        "choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
-    }
-    return (
-        f"data: {_json.dumps(chunk1, ensure_ascii=False)}\n\n"
-        f"data: {_json.dumps(chunk2, ensure_ascii=False)}\n\n"
-        "data: [DONE]\n\n"
-    ).encode("utf-8")
-
-
-def _adapt_maas_response(request, response, raw: bytes):
-    """
-    返回 (content_bytes, content_type)。
-    - 简化 JSON → 标准 ChatCompletion
-    - 若客户端请求 stream=true 但网关只回 JSON → 合成 SSE
-    """
-    import json as _json
-
-    content_type = (response.headers.get("content-type") or "").lower()
-    if "application/json" not in content_type:
-        return raw, None
-    try:
-        data = _json.loads(raw.decode("utf-8"))
-    except Exception:
-        return raw, None
-    if not isinstance(data, dict):
-        return raw, None
-
-    normalized = _normalize_maas_chat_completion(data)
-    payload = normalized if normalized is not data else data
-    has_choices = isinstance(payload.get("choices"), list) and bool(payload.get("choices"))
-
-    if _request_wants_stream(request):
-        # 网关常忽略 stream，直接回一整包 JSON；合成 SSE 供 OpenAI SDK 流式解析
-        if not has_choices and payload.get("text") is not None:
-            payload = _normalize_maas_chat_completion(payload)
-            has_choices = isinstance(payload.get("choices"), list) and bool(payload.get("choices"))
-        if has_choices:
-            return _completion_to_sse(payload), "text/event-stream"
-        return raw, None
-
-    if normalized is data:
-        return raw, None
-    return _json.dumps(normalized, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8"
-
-
-def _rebuild_adapted_httpx_response(request, response, content: bytes, content_type: str | None):
-    import httpx
-
-    headers = {
-        k: v
-        for k, v in response.headers.items()
-        if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
-    }
-    headers["content-length"] = str(len(content))
-    if content_type:
-        headers["content-type"] = content_type
-    return httpx.Response(
-        status_code=response.status_code,
-        headers=headers,
-        content=content,
-        request=request,
-        extensions=response.extensions,
-    )
-
-
-def _build_maas_http_client():
-    """同步 httpx Client：把 MaaS 简化 JSON 响应改写成 OpenAI ChatCompletion。"""
-    import httpx
-
-    class _MaasNormalizeTransport(httpx.HTTPTransport):
-        def handle_request(self, request: httpx.Request) -> httpx.Response:
-            response = super().handle_request(request)
-            content_type = (response.headers.get("content-type") or "").lower()
-            if "application/json" not in content_type:
-                return response
-            raw = response.read()
-            content, out_ct = _adapt_maas_response(request, response, raw)
-            if content is raw and out_ct is None:
-                return _rebuild_adapted_httpx_response(request, response, raw, "application/json; charset=utf-8")
-            return _rebuild_adapted_httpx_response(request, response, content, out_ct or "application/json; charset=utf-8")
-
-    return httpx.Client(transport=_MaasNormalizeTransport(), timeout=120.0)
-
-
-def _build_maas_async_http_client():
-    """异步 httpx Client：Multi-Agent / astream 路径使用。"""
-    import httpx
-
-    class _MaasNormalizeAsyncTransport(httpx.AsyncHTTPTransport):
-        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-            response = await super().handle_async_request(request)
-            content_type = (response.headers.get("content-type") or "").lower()
-            if "application/json" not in content_type:
-                return response
-            raw = await response.aread()
-            content, out_ct = _adapt_maas_response(request, response, raw)
-            if content is raw and out_ct is None:
-                return _rebuild_adapted_httpx_response(request, response, raw, "application/json; charset=utf-8")
-            return _rebuild_adapted_httpx_response(request, response, content, out_ct or "application/json; charset=utf-8")
-
-    return httpx.AsyncClient(transport=_MaasNormalizeAsyncTransport(), timeout=120.0)
 
 
 def get_provider_config() -> ProviderConfig:
@@ -1108,6 +927,8 @@ def try_one_provider_switch(reason: "LLMAccessError") -> Optional[str]:
     """
     if reason.status_code in _NO_PROVIDER_SWITCH:
         return None
+    # Main chat stays on DeepSeek. Other provider implementations remain, but are not selected.
+    return None
     global _SWITCH_DONE
     target: Optional[str] = None
     freellm_model: Optional[str] = None
@@ -1139,7 +960,9 @@ def format_model_switch_notice(reason: "LLMAccessError", new_model: str) -> str:
 
 
 def recover_from_access_error(reason: "LLMAccessError") -> Optional[str]:
-    """Prefer another FreeLLM model; otherwise one other provider that already has a key."""
+    """Legacy provider policy only. DeepSeek errors must never change the route."""
+    if get_provider_id() == "deepseek":
+        return None
     model = try_one_freellm_model_switch(reason)
     if model:
         return format_model_switch_notice(reason, model)
@@ -1155,6 +978,17 @@ def prepare_chat_provider() -> Optional[str]:
     FreeLLM cooldown first tries another catalog model on the same provider. Missing
     key or exhausted FreeLLM options raise unless another provider already has a key.
     """
+    if get_provider_id() == "deepseek":
+        from core.dsh_catalog import valid_id, validate_endpoint
+
+        ensure_chat_credentials("deepseek")
+        try:
+            validate_endpoint(get_deepseek_base_url())
+        except ValueError:
+            raise LLMAccessError(400, "请检查 DEEPSEEK_BASE_URL。") from None
+        if not valid_id(get_current_model()):
+            raise LLMAccessError(400, "请在模型设置中选择 DeepSeek 模型，或配置 LLM_MODEL。")
+        return None
     try:
         ensure_chat_credentials()
     except LLMAccessError as exc:
@@ -1245,10 +1079,14 @@ def explain_provider_failure(
             )
         ):
             status = 401
+        elif status is None and re.search(r"\b401\b", blob):
+            status = 401
         elif status is None and any(token in blob for token in ("permissiondenied", "forbidden", "access denied")):
             status = 403
     if status == 503:
         model_id = (get_current_model() or "").strip() or "当前模型"
+        if "model_not_found" not in blob and "model not found" not in blob:
+            return LLMAccessError(503, f"{provider_label(pid)} 调用失败：HTTP 503，服务暂时不可用。")
         return LLMAccessError(
             503,
             (
@@ -1293,13 +1131,18 @@ def access_failure_from_result(result: Any) -> Optional[LLMAccessError]:
         finish = str(getattr(result, "finish_reason", "") or "").strip().lower()
         events = getattr(result, "events", None)
     parts = [text, finish]
-    if events:
-        try:
-            import json
-
-            parts.append(json.dumps(events, ensure_ascii=False, default=str)[:12000])
-        except Exception:
-            parts.append(str(events)[:12000])
+    if isinstance(events, list):
+        for event in events:
+            if isinstance(event, dict) and event.get("error"):
+                parts.append(str(event["error"]))
+            if isinstance(event, dict) and event.get("message"):
+                parts.append(str(event["message"]))
+            if isinstance(event, dict) and event.get("type") in {
+                "assistant/attempt", "turn/end", "agent/error", "llm/error", "assistant/error"
+            }:
+                data = event.get("data") or {}
+                if isinstance(data, dict):
+                    parts.extend(str(data.get(field) or "") for field in ("error", "reason", "failure", "message"))
     err = explain_provider_failure(RuntimeError("\n".join(parts)))
     failed_finish = finish in {"error", "failed", "failure"}
     if err is not None and (not text or failed_finish):
@@ -1357,47 +1200,22 @@ def get_deepseek_base_url() -> str:
     return raw
 
 
-_DEEPSEEK_OFFICIAL_HOST = "api.deepseek.com"
-# 自建网关当前分组实际提供的文本模型。DeepSeek-V4.1-Flash-1017 不在该分组（会 503），不列入。
-_DEEPSEEK_GATEWAY_TEXT_MODELS = ("DeepSeek-Flash-1214",)
-
-
 def deepseek_on_official_api(base_url: Optional[str] = None) -> bool:
-    """官方 api.deepseek.com 用目录里的官方 id；其它 DEEPSEEK_BASE_URL 视为自建网关。"""
-    raw = (base_url if base_url is not None else get_deepseek_base_url()).lower()
-    return _DEEPSEEK_OFFICIAL_HOST in raw
+    from core.dsh_catalog import official_endpoint
 
-
-def deepseek_chat_catalog() -> List[Dict[str, Any]]:
-    """当前 base URL 下的 DeepSeek 文本模型目录。
-
-    官方 id 始终保留。指向自建网关时，网关没有的官方 id 标为不可用，
-    可选列表只用该分组实际提供的文本模型。
-    """
-    official_ids = list(PROVIDERS["deepseek"].available_models)
-    if deepseek_on_official_api():
-        return [{"id": mid, "available": True, "note": ""} for mid in official_ids]
-    rows: List[Dict[str, Any]] = [
-        {"id": mid, "available": True, "note": ""} for mid in _DEEPSEEK_GATEWAY_TEXT_MODELS
-    ]
-    gateway_ids = set(_DEEPSEEK_GATEWAY_TEXT_MODELS)
-    for mid in official_ids:
-        if mid in gateway_ids:
-            continue
-        rows.append({"id": mid, "available": False, "note": "当前 base URL 不可用"})
-    return rows
+    return official_endpoint(base_url if base_url is not None else get_deepseek_base_url())
 
 
 def deepseek_selectable_models() -> List[str]:
-    return [str(row["id"]) for row in deepseek_chat_catalog() if row.get("available")]
+    from core.dsh_catalog import catalog
+
+    return catalog()["models"]
 
 
 def deepseek_default_model() -> str:
-    if not deepseek_on_official_api():
-        selectable = deepseek_selectable_models()
-        if selectable:
-            return selectable[0]
-    return PROVIDERS["deepseek"].default_model
+    from core.dsh_catalog import official_catalog
+
+    return official_catalog()[0] if deepseek_on_official_api() else ""
 
 
 def guard_chat_provider_update(
@@ -1420,11 +1238,9 @@ def guard_chat_provider_update(
                 "目前只开放 DeepSeek，不能切换到其他对话供应商。",
             )
     effective = canonical or get_provider_id()
-    if model is not None and str(model).strip() and effective == "deepseek":
-        allowed = deepseek_selectable_models()
-        if model not in allowed:
-            shown = "、".join(allowed) if allowed else "DeepSeek-Flash-1214"
-            raise LLMAccessError(400, f"目前只开放 {shown}。")
+    if model is not None:
+        if effective != "deepseek" or model not in deepseek_selectable_models():
+            raise LLMAccessError(400, "请选择当前 DeepSeek 目录中的模型，或先刷新目录。")
     return canonical
 
 
@@ -1457,69 +1273,6 @@ def is_ollama_available(timeout: float = 1.5) -> bool:
         return False
 
 
-def get_llm_kwargs(
-    temperature: float = 0.7,
-    model: Optional[str] = None,
-    streaming: bool = False,
-    api_key: Optional[str] = None,
-    provider_id: Optional[str] = None,
-) -> dict:
-    """
-    获取 ChatOpenAI 的初始化参数。
-    
-    用法:
-        from core.llm_provider import get_llm_kwargs
-        from langchain_openai import ChatOpenAI
-        
-        llm = ChatOpenAI(**get_llm_kwargs(temperature=0.7))
-    """
-    pid = provider_id or get_provider_id()
-    config = PROVIDERS.get(pid) or get_provider_config()
-    resolved_key = api_key or get_api_key(pid if provider_id else None)
-    if pid == "alibaba":
-        base_url = get_alibaba_base_url()
-    elif pid == "freellm":
-        base_url = get_freellm_base_url()
-    elif pid == "deepseek":
-        base_url = get_deepseek_base_url()
-    else:
-        base_url = config.base_url
-
-    if pid == "ollama":
-        resolved_key = resolved_key or (os.getenv("OLLAMA_API_KEY") or "ollama")
-        resolved_model = model or get_ollama_model()
-        return {
-            "api_key": resolved_key,
-            "base_url": get_ollama_base_url(),
-            "model": resolved_model,
-            "temperature": temperature,
-            "streaming": streaming,
-            "max_tokens": 1024,
-        }
-
-    if pid != "ollama":
-        problem = classify_api_key(pid, resolved_key)
-        if problem:
-            raise LLMAccessError(400, _key_problem_message(pid, problem))
-
-    kwargs = {
-        "api_key": resolved_key,
-        "base_url": base_url,
-        "model": model or get_current_model(),
-        "temperature": temperature,
-        "streaming": streaming,
-        "max_tokens": 4096,
-    }
-    # MaaS 工作区偶发返回简化 JSON；同步/异步客户端都注入（Multi-Agent 走 async）
-    if pid == "alibaba" and _looks_like_maas_workspace_url(base_url):
-        try:
-            kwargs["http_client"] = _build_maas_http_client()
-            kwargs["http_async_client"] = _build_maas_async_http_client()
-        except Exception as e:
-            logger.warning(f"MaaS http_client 适配未启用: {e}")
-    return kwargs
-
-
 def get_chat_llm(
     temperature: float = 0.7,
     model: Optional[str] = None,
@@ -1528,37 +1281,25 @@ def get_chat_llm(
     provider_id: Optional[str] = None,
 ):
     """
-    获取聊天 LLM 实例。
+    获取聊天 LLM 实例：DshChatModel（DeepSeek Harness sdk-minimal 补全）。
 
-    默认走 DeepSeek Harness（DshChatModel）。紧急回滚：AI_RUNTIME=legacy
-    时回退到 ChatOpenAI（OpenAI 兼容直连）。
+    AI_RUNTIME 不是 dsh 时直接报错，不回退到 ChatOpenAI。
 
     用法:
         from core.llm_provider import get_chat_llm
         llm = get_chat_llm(temperature=0.5)
     """
     runtime = (os.getenv("AI_RUNTIME") or "dsh").strip().lower()
-    if runtime != "legacy":
-        from core.dsh_chat_model import build_dsh_chat_model
+    if runtime != "dsh":
+        raise LLMAccessError(503, "主对话只使用 DeepSeek Harness，不会回退到 ChatOpenAI。")
+    from core.dsh_chat_model import build_dsh_chat_model
 
-        return build_dsh_chat_model(
-            temperature=temperature,
-            model=model,
-            streaming=streaming,
-            provider_id=provider_id,
-        )
-
-    from langchain_openai import ChatOpenAI
-
-    args = get_llm_kwargs(
+    return build_dsh_chat_model(
         temperature=temperature,
         model=model,
         streaming=streaming,
-        api_key=api_key,
         provider_id=provider_id,
     )
-    logger.info(f"🔵 Generating with LLM Model (legacy ChatOpenAI): {args.get('model')}")
-    return ChatOpenAI(**args)
 
 
 def get_embedding_config() -> dict:

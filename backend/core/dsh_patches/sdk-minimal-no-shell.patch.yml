@@ -13,6 +13,10 @@
   disabled: true
 - id: pty
   disabled: true
+- id: tool-fs
+  disabled: true
+- id: session-log-deepseek
+  disabled: true
 - id: system-prompt
   config:
     includeHarnessIdentity: false

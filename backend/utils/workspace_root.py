@@ -29,7 +29,7 @@ def get_workspace_git_root() -> Path:
 
 @contextmanager
 def workspace_root_scope(root: Optional[str]) -> Iterator[None]:
-    """Temporarily override workspace root for a single chat/orchestrator request."""
+    """Temporarily override workspace root for a single chat request."""
     token = None
     if root and str(root).strip():
         token = _request_workspace_root.set(Path(str(root).strip()).expanduser().resolve())

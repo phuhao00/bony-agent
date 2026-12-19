@@ -13,7 +13,6 @@ import json
 import re
 from typing import Optional, List, Dict
 from langchain.tools import tool
-from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from utils.logger import setup_logger
 

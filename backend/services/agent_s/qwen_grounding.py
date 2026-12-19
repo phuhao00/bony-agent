@@ -1,4 +1,4 @@
-"""Qwen-VL visual grounding for native PC desktop UI elements."""
+"""Visual grounding for native PC desktop UI elements via the Harness vision model."""
 
 from __future__ import annotations
 
@@ -7,9 +7,8 @@ import json
 import re
 from typing import Any, Dict, Optional, Tuple
 
-from openai import OpenAI
-
-from core.llm_provider import resolve_vision_credentials
+from core.dsh_runtime import run_vision_completion
+from core.llm_provider import deepseek_vision_model
 from utils.logger import setup_logger
 
 logger = setup_logger("agent_s.qwen_grounding")
@@ -50,14 +49,14 @@ def _extract_coords(raw: str) -> Optional[Tuple[int, int]]:
 
 
 class QwenVLGroundingClient:
-    """Locate UI elements on native desktop screenshots via DashScope Qwen-VL."""
+    """Locate UI elements on native desktop screenshots via the Harness vision model."""
 
     def __init__(self) -> None:
-        self._pid, self._model, self._key, self._cfg = resolve_vision_credentials()
+        self._model = deepseek_vision_model()
 
     @property
     def available(self) -> bool:
-        return bool(self._key)
+        return bool(self._model)
 
     def ground(
         self,
@@ -67,7 +66,7 @@ class QwenVLGroundingClient:
         screen_width: int = 0,
         screen_height: int = 0,
     ) -> Optional[Tuple[int, int]]:
-        if not self._key or not screenshot_png or not element_description.strip():
+        if not self._model or not screenshot_png or not element_description.strip():
             return None
 
         b64 = base64.b64encode(screenshot_png).decode("ascii")
@@ -82,24 +81,9 @@ class QwenVLGroundingClient:
         )
 
         try:
-            client = OpenAI(api_key=self._key, base_url=self._cfg.base_url)
-            resp = client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": _GROUNDING_SYSTEM},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                            {"type": "text", "text": user_text},
-                        ],
-                    },
-                ],
-                max_tokens=128,
-                temperature=0.0,
-                timeout=45,
+            raw = run_vision_completion(
+                user_text, [f"data:image/png;base64,{b64}"], system_prompt=_GROUNDING_SYSTEM
             )
-            raw = resp.choices[0].message.content or ""
             coords = _extract_coords(raw)
             if coords:
                 x, y = coords

@@ -7,9 +7,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from openai import OpenAI
-
-from core.llm_provider import resolve_vision_credentials
+from core.dsh_runtime import VISION_UNAVAILABLE, run_vision_completion
+from core.llm_provider import deepseek_vision_model
 from utils.logger import setup_logger
 
 logger = setup_logger("agent_s.desktop_planner")
@@ -144,15 +143,13 @@ def plan_desktop_action(
     screen_height: int = 0,
 ) -> Tuple[Dict[str, Any], str, str]:
     """Returns (action, plan_label, planner_raw)."""
-    _pid, model, key, cfg = resolve_vision_credentials()
-    if not key or not screenshot_png:
-        return (
-            {"action": "fail", "reason": "未配置视觉 LLM API Key 或截屏失败"},
-            "fail · 缺少 API Key",
-            "",
-        )
+    if not deepseek_vision_model():
+        return {"action": "fail", "reason": VISION_UNAVAILABLE}, "fail · 缺少视觉模型", ""
+    if not screenshot_png:
+        return {"action": "fail", "reason": "截屏失败"}, "fail · 截屏失败", ""
 
     b64 = base64.b64encode(screenshot_png).decode("ascii")
+    image = f"data:image/png;base64,{b64}"
     hist_lines = []
     for h in history[-8:]:
         act = h.get("action", "?")
@@ -195,24 +192,7 @@ def plan_desktop_action(
 
     raw = ""
     try:
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _DESKTOP_PLANNER_SYSTEM},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                        {"type": "text", "text": user_text},
-                    ],
-                },
-            ],
-            max_tokens=512,
-            temperature=0.2,
-            timeout=45,
-        )
-        raw = resp.choices[0].message.content or ""
+        raw = run_vision_completion(user_text, [image], system_prompt=_DESKTOP_PLANNER_SYSTEM)
         action = _extract_json_object(raw) or {"action": "wait", "ms": 1200, "reason": "等待界面响应"}
     except Exception as exc:
         logger.warning("Desktop vision planner failed: %s", exc)
@@ -234,24 +214,7 @@ def plan_desktop_action(
             "请重新查看截图：若能看到目标应用界面，输出 click/hotkey 等具体操作，不要 fail。"
         )
         try:
-            client = OpenAI(api_key=key, base_url=cfg.base_url)
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": _DESKTOP_PLANNER_SYSTEM},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                            {"type": "text", "text": retry_text},
-                        ],
-                    },
-                ],
-                max_tokens=512,
-                temperature=0.2,
-                timeout=45,
-            )
-            raw = resp.choices[0].message.content or raw
+            raw = run_vision_completion(retry_text, [image], system_prompt=_DESKTOP_PLANNER_SYSTEM) or raw
             retry_action = _extract_json_object(raw)
             if retry_action and not _is_premature_unknown_foreground_fail(retry_action, foreground_app):
                 action = retry_action

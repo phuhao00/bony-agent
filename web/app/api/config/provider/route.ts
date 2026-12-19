@@ -20,9 +20,10 @@ async function fetchWithRetry(url: string, options?: RequestInit, maxRetries = 3
     throw lastError;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
-        const response = await fetchWithRetry(`${BACKEND_URL}/config/provider`);
+        const refresh = request.nextUrl.searchParams.get("refresh") === "true" ? "?refresh=true" : "";
+        const response = await fetchWithRetry(`${BACKEND_URL}/config/provider${refresh}`);
         const data = await response.json();
         return NextResponse.json(data);
     } catch (error: any) {
@@ -30,17 +31,16 @@ export async function GET() {
         // 如果后端不可用，返回前端可预测的空列表
         return NextResponse.json({
             current: {
-                id: "unknown",
+                id: "deepseek",
                 name: "后端未就位",
-                model: "none",
+                model: "",
                 has_key: false,
             },
             available: [
                 {
-                    id: "local_wait",
+                    id: "deepseek",
                     name: "请检查后端是否正常启动",
-                    default_model: "n/a",
-                    models: ["n/a"],
+                    models: [],
                     has_key: false
                 }
             ],

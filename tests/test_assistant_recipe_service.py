@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
-from agents.chat_graph import _recipe_event_from_tool_output
+from agents.chat_service import _recipe_event_from_tool_output
 
 
 def test_recipe_tool_output_becomes_completed_event():
@@ -21,7 +21,6 @@ def test_recipe_tool_output_becomes_completed_event():
         },
     }
     event = _recipe_event_from_tool_output(
-        agent_id="game_art_agent",
         tool_name="run_game_art_recipe",
         content=json.dumps(payload),
     )
@@ -29,12 +28,11 @@ def test_recipe_tool_output_becomes_completed_event():
     assert event["type"] == "recipe_completed"
     assert event["task_id"] == "task-1"
     assert event["recipe_id"] == "style.guide"
-    assert event["assistant"]["labs_href"] == "/game-art"
+    assert "assistant" not in event and "agent_id" not in event
 
 
 def test_non_recipe_tool_output_is_ignored():
     event = _recipe_event_from_tool_output(
-        agent_id="game_art_agent",
         tool_name="collect_game_art_signals",
         content="{}",
     )

@@ -1,8 +1,9 @@
 "use client";
 
 import { useChatSession } from "@/contexts/ChatSessionContext";
+import { useTranslation } from "@/hooks/useTranslation";
 import { getToken } from "@/lib/auth";
-import { Loader2, X } from "lucide-react";
+import { ListChecks, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -77,6 +78,7 @@ function useOutsideClick<T extends HTMLElement>(
 }
 
 export function TaskRunningIndicator() {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -132,19 +134,10 @@ export function TaskRunningIndicator() {
         onMouseDown={(e) => e.stopPropagation()}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2 rounded-full border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] px-3 py-1.5 text-xs font-medium text-[color:var(--foreground)] shadow-sm transition-colors hover:bg-[var(--nav-active-fill)]"
+        className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[color:var(--chat-muted)] transition-colors hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)]"
       >
-        <span className="relative flex h-2 w-2">
-          {hasActivity && (
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-          )}
-          <span
-            className={`relative inline-flex h-2 w-2 rounded-full ${hasActivity ? "bg-green-500" : "bg-gray-400"}`}
-          />
-        </span>
-        <span>
-          {totalCount} task{totalCount === 1 ? "" : "s"} running
-        </span>
+        {hasActivity ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ListChecks className="size-4" aria-hidden />}
+        {hasActivity ? t("chat.runningCount", { count: totalCount }) : t("chat.tasks")}
       </button>
 
       {open && (
@@ -155,7 +148,7 @@ export function TaskRunningIndicator() {
           <div className="flex items-center justify-between border-b border-[color:var(--separator-subtle)] px-4 py-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-[color:var(--foreground)]">
               <span className="h-2 w-2 rounded-full bg-green-500" />
-              Active Tasks
+              {t("chat.tasks")}
             </div>
             <span className="rounded-full bg-[var(--chrome-rail-bg)] px-2 py-0.5 text-xs font-medium text-[color:var(--label-secondary)]">
               {totalCount}
@@ -168,14 +161,14 @@ export function TaskRunningIndicator() {
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-green-500" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[color:var(--foreground)]">
-                    Chat response in progress
+                    {t("chat.generating")}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={stopChat}
                   className="shrink-0 rounded-md p-1 text-[color:var(--label-secondary)] transition-colors hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)]"
-                  aria-label="Stop chat"
+                  aria-label={t("chat.stopGenerating")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -211,7 +204,7 @@ export function TaskRunningIndicator() {
                   disabled={loading}
                   onClick={() => void handleCancel(task.id)}
                   className="shrink-0 rounded-md p-1 text-[color:var(--label-secondary)] transition-colors hover:bg-[var(--nav-active-fill)] hover:text-[color:var(--foreground)] disabled:opacity-50"
-                  aria-label="Cancel task"
+                  aria-label={t("chat.cancelTask")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -220,7 +213,7 @@ export function TaskRunningIndicator() {
 
             {totalCount === 0 && (
               <div className="px-4 py-6 text-center text-sm text-[color:var(--label-secondary)]">
-                No active tasks
+                {t("chat.noTasks")}
               </div>
             )}
           </div>
@@ -231,7 +224,7 @@ export function TaskRunningIndicator() {
               onClick={() => setOpen(false)}
               className="block text-center text-xs font-medium text-[color:var(--accent)] transition-colors hover:opacity-80"
             >
-              查看全部任务 →
+              {t("chat.allTasks")} →
             </Link>
           </div>
         </div>

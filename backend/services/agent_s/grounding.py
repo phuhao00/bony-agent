@@ -1,14 +1,15 @@
-"""UI-TARS style visual grounding client (OpenAI-compatible HTTP endpoint)."""
+"""Visual grounding for browser UI elements via the Harness vision model."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Optional, Tuple
 
-import aiohttp
-
+from core.dsh_runtime import run_vision_completion
+from core.llm_provider import deepseek_vision_model
 from services.agent_s.config import AgentSConfig
 from utils.logger import setup_logger
 
@@ -40,15 +41,15 @@ def parse_grounding_response(text: str) -> Optional[Tuple[int, int]]:
 
 
 class UITarsGroundingClient:
-    """Calls a UI-TARS / vLLM OpenAI-compatible endpoint for element coordinates."""
+    """Locates browser UI elements on screenshots with the Harness vision model."""
 
     def __init__(self, config: AgentSConfig):
         self.config = config
-        self._base = config.ground_url.rstrip("/")
+        self._model = deepseek_vision_model()
 
     @property
     def available(self) -> bool:
-        return bool(self._base)
+        return bool(self._model)
 
     async def ground(
         self,
@@ -56,7 +57,7 @@ class UITarsGroundingClient:
         screenshot_png: bytes,
         element_description: str,
     ) -> Optional[Tuple[int, int]]:
-        if not self.available:
+        if not self.available or not screenshot_png or not element_description.strip():
             return None
         b64 = base64.b64encode(screenshot_png).decode("ascii")
         prompt = (
@@ -64,47 +65,9 @@ class UITarsGroundingClient:
             f"Return the center point as <point>x,y</point> in coordinate space "
             f"{self.config.ground_width}x{self.config.ground_height}."
         )
-        payload: Dict[str, Any] = {
-            "model": self.config.ground_model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": f"data:image/png;base64,{b64}"},
-                        },
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-            "max_tokens": 128,
-            "temperature": 0.0,
-        }
-        headers = {"Content-Type": "application/json"}
-        if self.config.ground_api_key:
-            headers["Authorization"] = f"Bearer {self.config.ground_api_key}"
-
-        url = f"{self._base}/v1/chat/completions"
         try:
-            timeout = aiohttp.ClientTimeout(total=45)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(url, json=payload, headers=headers) as resp:
-                    if resp.status >= 400:
-                        body = await resp.text()
-                        logger.warning("Grounding HTTP %s: %s", resp.status, body[:300])
-                        return None
-                    data = await resp.json()
-            content = (
-                data.get("choices", [{}])[0]
-                .get("message", {})
-                .get("content", "")
-            )
-            if isinstance(content, list):
-                content = "".join(
-                    p.get("text", "") if isinstance(p, dict) else str(p) for p in content
-                )
-            coords = parse_grounding_response(str(content))
+            raw = await asyncio.to_thread(run_vision_completion, prompt, [f"data:image/png;base64,{b64}"])
+            coords = parse_grounding_response(raw)
             if coords:
                 logger.info("Grounded '%s' -> %s", element_description[:60], coords)
             return coords

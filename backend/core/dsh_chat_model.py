@@ -16,6 +16,22 @@ from utils.logger import setup_logger
 logger = setup_logger("dsh_chat_model")
 
 
+def message_images(messages: List[BaseMessage]) -> list[str]:
+    """Base64 data URIs from ``image_url`` parts, sent to Harness as image blocks."""
+    images: list[str] = []
+    for msg in messages:
+        if not isinstance(msg.content, list):
+            continue
+        for part in msg.content:
+            if not isinstance(part, dict) or part.get("type") != "image_url":
+                continue
+            raw = part.get("image_url")
+            url = raw.get("url") if isinstance(raw, dict) else raw
+            if isinstance(url, str) and url.startswith("data:"):
+                images.append(url)
+    return images
+
+
 def messages_to_prompt(messages: List[BaseMessage]) -> tuple[Optional[str], str]:
     """Split LangChain messages into optional system + user prompt body."""
     system_parts: list[str] = []
@@ -23,7 +39,6 @@ def messages_to_prompt(messages: List[BaseMessage]) -> tuple[Optional[str], str]
     for msg in messages:
         content = msg.content
         if isinstance(content, list):
-            # Multimodal: flatten text parts; note images are not yet forwarded to DSH here.
             texts = []
             for part in content:
                 if isinstance(part, dict) and part.get("type") == "text":
@@ -82,59 +97,41 @@ class DshChatModel(BaseChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> ChatResult:
-        from core.dsh_runtime import run_completion
-        from core.llm_provider import (
-            LLMAccessError,
-            access_failure_from_result,
-            as_llm_access_error,
-            recover_from_access_error,
-        )
+        from core.dsh_runtime import run_completion, run_vision_completion
+        from core.llm_provider import LLMAccessError, access_failure_from_result, as_llm_access_error
 
         system_prompt, user_prompt = messages_to_prompt(messages)
         if not user_prompt and system_prompt:
             user_prompt = system_prompt
             system_prompt = None
+        images = message_images(messages)
         logger.info(
-            "[dsh_chat] generate model=%s prompt_len=%d system=%s",
+            "[dsh_chat] generate model=%s prompt_len=%d system=%s images=%d",
             self.model_name or "<default>",
             len(user_prompt),
             bool(system_prompt),
+            len(images),
         )
 
-        def _run_once():
-            result = run_completion(user_prompt, system_prompt=system_prompt)
-            failure = access_failure_from_result(result)
-            if failure is not None:
-                raise failure
-            return result
-
-        notice = ""
+        # Provider errors surface as-is: no model or provider switch, no retry.
         try:
-            result = _run_once()
+            if images:
+                text = run_vision_completion(user_prompt, images, system_prompt=system_prompt)
+            else:
+                result = run_completion(user_prompt, system_prompt=system_prompt)
+                failure = access_failure_from_result(result)
+                if failure is not None:
+                    raise failure
+                text = result if isinstance(result, str) else getattr(result, "final_response", None)
+        except LLMAccessError:
+            raise
         except Exception as exc:
-            access_exc = exc if isinstance(exc, LLMAccessError) else as_llm_access_error(exc)
+            access_exc = as_llm_access_error(exc)
             if access_exc is None:
                 raise
-            notice = recover_from_access_error(access_exc) or ""
-            if not notice:
-                raise access_exc from exc
-            try:
-                result = _run_once()
-            except Exception as second:
-                second_access = (
-                    second if isinstance(second, LLMAccessError) else as_llm_access_error(second)
-                )
-                if second_access is None:
-                    raise
-                raise LLMAccessError(
-                    second_access.status_code,
-                    f"{notice}\n{second_access.safe_message}",
-                ) from second
+            raise access_exc from exc
 
-        text = result if isinstance(result, str) else getattr(result, "final_response", None)
         text = str(text or "").strip()
-        if notice:
-            text = f"{notice}\n\n{text}".strip()
         if stop:
             for token in stop:
                 if token and token in text:
@@ -163,7 +160,16 @@ class DshChatModel(BaseChatModel):
         from langchain_core.outputs import ChatGenerationChunk
 
         from core.dsh_runtime import iter_completion_chunks
-        from core.llm_provider import LLMAccessError, as_llm_access_error, recover_from_access_error
+        from core.llm_provider import LLMAccessError, as_llm_access_error
+
+        if message_images(messages):
+            result = self._generate(messages, stop, run_manager, **kwargs)
+            text = str(result.generations[0].message.content or "")
+            if text:
+                if run_manager:
+                    run_manager.on_llm_new_token(text)
+                yield ChatGenerationChunk(message=AIMessageChunk(content=text))
+            return
 
         system_prompt, user_prompt = messages_to_prompt(messages)
         if not user_prompt and system_prompt:
@@ -196,38 +202,16 @@ class DshChatModel(BaseChatModel):
                 if stop_hit:
                     return
 
-        notice = ""
-        emitted = False
-        try:
-            for chunk in _pump():
-                emitted = True
-                yield chunk
-            return
-        except Exception as exc:
-            if emitted:
-                raise
-            access_exc = exc if isinstance(exc, LLMAccessError) else as_llm_access_error(exc)
-            if access_exc is None:
-                raise
-            notice = recover_from_access_error(access_exc) or ""
-            if not notice:
-                raise access_exc from exc
-
-        lead, _ = _one_chunk(f"{notice}\n\n")
-        if lead is not None:
-            yield lead
+        # Provider errors surface as-is: no model or provider switch, no retry.
         try:
             yield from _pump()
-        except Exception as second:
-            second_access = (
-                second if isinstance(second, LLMAccessError) else as_llm_access_error(second)
-            )
-            if second_access is None:
+        except LLMAccessError:
+            raise
+        except Exception as exc:
+            access_exc = as_llm_access_error(exc)
+            if access_exc is None:
                 raise
-            raise LLMAccessError(
-                second_access.status_code,
-                f"{notice}\n{second_access.safe_message}",
-            ) from second
+            raise access_exc from exc
 
 
 def build_dsh_chat_model(

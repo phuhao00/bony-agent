@@ -1,11 +1,4 @@
-/** Unified LangGraph agent chat SSE v2 types */
-
-export type AgentChatMode = "multi";
-export type GraphHint =
-  | "auto"
-  | "orchestrator"
-  | "planning"
-  | "chat";
+/** Main chat SSE types. One request is one DeepSeek Harness turn. */
 
 export type AgentChatPreferences = {
   onlineSearchMode?: string;
@@ -41,9 +34,7 @@ export type AgentChatRequestBody = {
   input?: string;
   preferences?: AgentChatPreferences;
   workspace_context?: WorkspaceContextPayload;
-  agent_id?: string;
-  graph_hint?: GraphHint;
-  mode?: AgentChatMode;
+  capability?: string;
   thread_id?: string;
   stream?: boolean;
 };
@@ -53,18 +44,10 @@ export type AgentChatSseEvent = {
   content?: string;
   response?: string;
   trace_id?: string;
-  graph_id?: string;
   provider?: string;
   model?: string;
-  mode?: string;
-  agent_id?: string;
-  next_agent?: string;
-  guidance?: string;
-  completed_agents?: string[];
+  capability?: string | null;
   media_url?: string;
-  reason?: string;
-  confidence?: number;
-  use_publish_pipeline?: boolean;
   hit_count?: number;
   hit_ids?: string[];
   detail?: string;
@@ -74,7 +57,6 @@ export type AgentChatSseEvent = {
   title?: string;
   description?: string;
   run_id?: string;
-  assistant?: Record<string, unknown> | null;
   task_id?: string;
   status?: string;
   recipe_id?: string;

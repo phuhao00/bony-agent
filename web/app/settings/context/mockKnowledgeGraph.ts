@@ -68,7 +68,7 @@ const HUBS: KGNodeData[] = [
   },
   {
     id: "hub-multi-agent-registry",
-    name: "Multi-Agent Registry (6 Agents)",
+    name: "Tool Bundle Registry",
     type: "service",
     rank: 1,
   },

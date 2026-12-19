@@ -1,16 +1,17 @@
-import { buildA2uiLinesFromToolText } from "@/lib/a2uiMedia";
+import { buildA2uiLinesFromToolText, stripA2uiMediaLines } from "@/lib/a2uiMedia";
 import type { LiveToolChip, TraceEntry } from "@/lib/chat-message";
-import { userVisibleToolFailure } from "@/lib/tool-activity";
+import { mediaResultDelivered, userVisibleToolFailure } from "@/lib/tool-activity";
 
 export type MainChatStreamState = {
   text: string;
+  hadToolCall: boolean;
+  postToolText: string;
+  mediaLines: string[];
   tools: LiveToolChip[];
   status: string;
   modelName: string;
   provider: string;
   traceId: string;
-  graphId: string;
-  completedAgents: string[];
   finalResponse: string;
   lockedFailure: string;
   error: string;
@@ -26,13 +27,14 @@ export type ProviderErrorLabels = {
 export function emptyMainChatStream(status: string): MainChatStreamState {
   return {
     text: "",
+    hadToolCall: false,
+    postToolText: "",
+    mediaLines: [],
     tools: [],
     status,
     modelName: "",
     provider: "",
     traceId: "",
-    graphId: "",
-    completedAgents: [],
     finalResponse: "",
     lockedFailure: "",
     error: "",
@@ -44,6 +46,14 @@ function appendUnique(text: string, extra: string): string {
   const piece = extra.trim();
   if (!piece || text.includes(piece)) return text;
   return text ? `${text}\n${piece}` : piece;
+}
+
+function composePostToolText(prose: string, mediaLines: string[]): string {
+  let out = prose.trim();
+  for (const line of mediaLines) {
+    out = appendUnique(out, line);
+  }
+  return out;
 }
 
 function toolNameOf(event: Record<string, unknown>): string {
@@ -110,6 +120,21 @@ export function formatProviderError(
   return detail;
 }
 
+/** Backend watchdog errors already name the stage (tool or model) that timed out. */
+export function isStagedTurnError(event: Record<string, unknown>): boolean {
+  return typeof event.stage === "string" && event.stage.length > 0;
+}
+
+export class StreamTurnError extends Error {
+  readonly preformatted: boolean;
+
+  constructor(message: string, preformatted: boolean) {
+    super(message);
+    this.name = "StreamTurnError";
+    this.preformatted = preformatted;
+  }
+}
+
 export function applyMainChatEvent(
   state: MainChatStreamState,
   event: Record<string, unknown>,
@@ -117,53 +142,78 @@ export function applyMainChatEvent(
   const type = String(event.type || "");
   const next: MainChatStreamState = {
     ...state,
+    mediaLines: state.mediaLines.slice(),
     tools: state.tools.slice(),
     trace: state.trace.slice(),
-    completedAgents: state.completedAgents.slice(),
   };
 
   if (type === "metadata") {
     next.modelName = String(event.model || next.modelName || "");
     next.provider = String(event.provider || next.provider || "");
     next.traceId = String(event.trace_id || next.traceId || "");
-    next.graphId = String(event.graph_id || next.graphId || "");
-    return next;
-  }
-
-  if (Array.isArray(event.completed_agents) && event.completed_agents.length > 0) {
-    next.completedAgents = event.completed_agents.map((item) => String(item));
-  }
-
-  if (type === "graph_selected" || type === "assistant_selected") {
-    next.graphId = String(event.graph_id || next.graphId || "");
     return next;
   }
 
   if (type === "token" && typeof event.content === "string" && event.content) {
     if (next.lockedFailure) return next;
+    for (const mLine of buildA2uiLinesFromToolText(event.content)) {
+      if (!next.mediaLines.includes(mLine)) next.mediaLines.push(mLine);
+    }
     const lines = event.content
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
-    const onlyKnownMedia =
-      lines.length > 0 &&
-      lines.every((line) => line.startsWith("A2UI_MEDIA:") && next.text.includes(line));
-    if (!onlyKnownMedia) next.text += event.content;
+    const onlyMediaSentinels =
+      lines.length > 0 && lines.every((line) => line.startsWith("A2UI_MEDIA:"));
+
+    if (onlyMediaSentinels) {
+      for (const line of lines) {
+        next.text = appendUnique(next.text, line);
+      }
+      return next;
+    }
+
+    if (next.hadToolCall) {
+      next.postToolText += stripA2uiMediaLines(event.content);
+      if (next.postToolText.trim()) {
+        next.text = composePostToolText(next.postToolText, next.mediaLines);
+      }
+      return next;
+    }
+
+    next.text += event.content;
     return next;
   }
 
   if (type === "tool" || type === "tool_start" || type === "tool_end") {
     const name = toolNameOf(event);
     const phase = type === "tool_end" || event.phase === "result" ? "result" : "call";
+    if (phase === "call") {
+      next.hadToolCall = true;
+    }
+    const raw = phase === "result" ? String(event.content || "") : "";
+    const ok =
+      phase === "result"
+        ? event.ok === false
+          ? false
+          : raw
+            ? mediaResultDelivered(name, raw)
+            : true
+        : undefined;
     if (name) {
       const id = String(event.call_id || name);
-      const chip: LiveToolChip = { id, name, phase };
+      const chip: LiveToolChip = {
+        id,
+        name,
+        phase,
+        ...(ok !== undefined ? { ok } : {}),
+        ...(raw ? { preview: raw } : {}),
+      };
       const existing = next.tools.findIndex((tool) => tool.id === id || tool.name === name);
       if (existing >= 0) next.tools[existing] = chip;
       else next.tools.push(chip);
     }
     if (phase === "result") {
-      const raw = String(event.content || "");
       const locked = terminalToolFailure(raw);
       if (locked) {
         next.lockedFailure = locked;
@@ -172,17 +222,17 @@ export function applyMainChatEvent(
         return next;
       }
       for (const line of buildA2uiLinesFromToolText(raw)) {
+        if (!next.mediaLines.includes(line)) next.mediaLines.push(line);
         next.text = appendUnique(next.text, line);
       }
-      const failure = userVisibleToolFailure(raw);
-      if (failure) next.text = appendUnique(next.text, failure);
-    }
-    return next;
-  }
-
-  if (type === "agent_result") {
-    for (const line of buildA2uiLinesFromToolText(String(event.content || ""))) {
-      next.text = appendUnique(next.text, line);
+      if (ok === false) {
+        // Drop pre-tool transition phrase ("现在直接为您生成") when the tool actually failed.
+        if (!next.postToolText.trim() && next.mediaLines.length === 0) {
+          next.text = "";
+        }
+        const failure = userVisibleToolFailure(raw);
+        if (failure) next.text = appendUnique(next.text, failure);
+      }
     }
     return next;
   }
@@ -194,22 +244,44 @@ export function applyMainChatEvent(
       return next;
     }
     const response = String(event.response || "");
-    if (response) next.finalResponse = response;
     if (response) {
+      const finalLocked = terminalToolFailure(response);
+      if (finalLocked) {
+        next.lockedFailure = finalLocked;
+        next.text = finalLocked;
+        next.finalResponse = finalLocked;
+        return next;
+      }
+      next.finalResponse = response;
       for (const line of buildA2uiLinesFromToolText(response)) {
+        if (!next.mediaLines.includes(line)) next.mediaLines.push(line);
         next.text = appendUnique(next.text, line);
       }
-      if (!next.text.trim()) next.text = response;
+      const cleanFinal = stripA2uiMediaLines(response);
+      if (next.hadToolCall && cleanFinal && !next.postToolText.trim()) {
+        next.postToolText = cleanFinal;
+        next.text = composePostToolText(cleanFinal, next.mediaLines);
+      } else if (!next.text.trim()) {
+        next.text = composePostToolText(cleanFinal, next.mediaLines) || response;
+      }
     }
     return next;
   }
 
   if (type === "error") {
-    next.error = formatProviderError(
-      String(event.detail || event.message || event.error || ""),
-      next.provider,
-      next.modelName,
+    const detail = String(event.detail || event.message || event.error || "");
+    next.error = isStagedTurnError(event)
+      ? detail
+      : formatProviderError(detail, next.provider, next.modelName);
+    next.tools = next.tools.map(
+      (tool): LiveToolChip =>
+        tool.phase === "call"
+          ? { ...tool, phase: "result", ok: false, preview: tool.preview || detail }
+          : tool,
     );
+    if (next.hadToolCall && !next.postToolText.trim() && next.mediaLines.length === 0) {
+      next.text = "";
+    }
     return next;
   }
 
@@ -217,6 +289,7 @@ export function applyMainChatEvent(
 }
 
 export function visibleStreamText(state: MainChatStreamState, _fallback = ""): string {
+  void _fallback;
   const body = state.text.trim() ? state.text : state.finalResponse.trim();
   if (state.error) {
     return body ? `${body}\n\n${state.error}` : state.error;

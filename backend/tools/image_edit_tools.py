@@ -654,22 +654,7 @@ def _vision_locate_text_boxes(image_path: str, target_text: str) -> List[Dict[st
     """Vision-model fallback when OCR service is unavailable."""
     import json
 
-    from core.llm_provider import (
-        default_vision_model_for_provider,
-        get_api_key,
-        get_provider_id,
-        get_vision_model,
-        is_vision_capable_model,
-    )
-
-    provider_id = get_provider_id()
-    api_key = get_api_key(provider_id)
-    if not api_key:
-        return []
-
-    model = get_vision_model(provider_id)
-    if not is_vision_capable_model(model):
-        model = default_vision_model_for_provider(provider_id)
+    from core.dsh_runtime import run_vision_completion
 
     data, mime = _read_bytes_from_local_path(image_path)
     b64 = base64.b64encode(data).decode("ascii")
@@ -682,24 +667,7 @@ def _vision_locate_text_boxes(image_path: str, target_text: str) -> List[Dict[st
     )
 
     try:
-        from openai import OpenAI
-        from core.llm_provider import get_provider_config
-
-        cfg = get_provider_config()
-        client = OpenAI(api_key=api_key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                    {"type": "text", "text": prompt},
-                ],
-            }],
-            max_tokens=400,
-            temperature=0,
-        )
-        raw = (resp.choices[0].message.content or "").strip()
+        raw = run_vision_completion(prompt, [data_uri])
         start = raw.find("{")
         end = raw.rfind("}")
         if start < 0 or end <= start:
@@ -2107,15 +2075,6 @@ def run_image_edit(
     watermark_text_include_aliases: bool = False,
 ) -> Dict[str, Any]:
     """Run image edit and return structured result for API callers."""
-    from tools.media_auth import deepseek_media_unavailable
-
-    return {
-        "success": False,
-        "error": deepseek_media_unavailable("edit"),
-        "mode": (mode or "instruction").strip().lower(),
-        "model": "DeepSeek-Flash-1214",
-    }
-
     from core.media_models import get_current_media_model
 
     mode = (mode or "instruction").strip().lower()
@@ -2203,7 +2162,38 @@ def run_image_edit(
             "model": model_name,
         }
 
-    if api_type == "seedance_image_edit":
+    if api_type == "deepseek_native_edit":
+        if not selected.get("available", False):
+            return {
+                "success": False,
+                "error": "图片密钥未配置。没有开始修图。这与对话供应商无关。",
+                "mode": mode,
+                "model": model_name,
+            }
+        if mode == "watermark" and wm_mode == "text":
+            result = _edit_watermark_by_text(
+                source_image_url=source_image_url,
+                target_text=wm_text,
+                user_prompt=user_prompt,
+                model_id=model_id,
+                n=n,
+                seed=seed,
+                include_aliases=wm_aliases,
+            )
+            model_name = result.get("model", "local-inpaint")
+            provider_name = "local"
+        else:
+            from tools.image_tools import _deepseek_edit_image
+
+            result = _deepseek_edit_image(
+                source_image_url=source_image_url,
+                prompt=prompt,
+                mode=mode,
+                model_id=model_id,
+            )
+            provider_name = "deepseek"
+
+    elif api_type == "seedance_image_edit":
         if mode not in ("upscale", "instruction"):
             return {
                 "success": False,
@@ -2447,16 +2437,14 @@ def seedance_enhance_image(
     Returns:
         增强后的图片 URL 和本地路径信息
     """
-    from tools.media_auth import deepseek_media_unavailable
-
-    return deepseek_media_unavailable("hd")
-
     if not source_image_url:
         return "❌ 请提供要增强的图片 URL"
 
     api_key = _get_provider_api_key("seedance")
     if not api_key:
-        return "❌ 未配置 SEEDANCE_API_KEY，无法使用 SeaDance 高清增强"
+        from tools.media_auth import missing_key_message
+
+        return missing_key_message("image", "SeaDance 高清增强")
 
     valid_resolutions = {"1K", "2K", "4K"}
     if resolution not in valid_resolutions:

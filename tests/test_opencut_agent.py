@@ -1,6 +1,6 @@
 """
 OpenCut Agent 单元测试
-验证 Agent 注册、路由命中、工具挂载。
+验证 Agent 注册、工具挂载。
 """
 import os
 import sys
@@ -13,9 +13,7 @@ from agents.opencut_agent import (
     AGENT_DESCRIPTION,
     AGENT_CAPABILITIES,
     get_opencut_base_agent,
-    get_opencut_agent,
 )
-from agents.router import IntentRouter
 from agents.registry import AgentRegistry
 
 
@@ -41,18 +39,6 @@ class TestOpenCutAgent(unittest.TestCase):
         info = registry.get_entry(AGENT_ID)
         self.assertIsNotNone(info)
         self.assertIn("opencut", info.capabilities)
-
-    def test_router_keyword(self):
-        router = IntentRouter()
-        result = router._keyword_route("用 OpenCut 帮我剪一个 30 秒 highlights")
-        self.assertIsNotNone(result)
-        self.assertEqual(result.agent_id, AGENT_ID)
-
-    def test_router_keyword_pip(self):
-        router = IntentRouter()
-        result = router._keyword_route("画中画效果怎么做")
-        self.assertIsNotNone(result)
-        self.assertEqual(result.agent_id, AGENT_ID)
 
 
 if __name__ == "__main__":

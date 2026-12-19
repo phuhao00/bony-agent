@@ -55,9 +55,6 @@ def _build_agent(api_key: str = "") -> BaseAgent:
     return agent
 
 
-def get_podcast_agent(api_key: str = ""):
-    return _build_agent(api_key).get_executor()
-
 
 def get_podcast_base_agent(api_key: str = ""):
     return _build_agent(api_key)

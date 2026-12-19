@@ -48,22 +48,8 @@ export function reduceAssistantSseEvent(
     return { text: response || accumulated };
   }
 
-  if (type === "agent_result" && typeof event.content === "string") {
-    const content = event.content.trim();
-    if (!content) return { text: accumulated };
-    return { text: accumulated ? `${accumulated}\n\n${content}` : content };
-  }
-
-  if (type === "decision") {
-    return { text: accumulated || "正在分析请求，路由到合适的 Agent…" };
-  }
-
   if (type === "tool_start") {
     return { text: accumulated || "正在调用工具，请稍候…" };
-  }
-
-  if (type === "start" && !accumulated) {
-    return { text: "思考中…" };
   }
 
   if (type === "error") {

@@ -165,9 +165,9 @@ export const ZH_API_ROWS: ArchDetailRow[] = [
       "POST /multimodal/analyze、POST /multimodal/chat — 解析上传媒体并与 LLM 组装上下文；前端常经 /api/multimodal/* 代理。",
   },
   {
-    label: "多 Agent",
+    label: "主对话 Harness 回合",
     detail:
-      "GET /multi-agent/agents、POST /multi-agent/invoke、POST /multi-agent/stream（SSE）、GET /multi-agent/traces、GET …/traces/{trace_id} — Orchestrator + LangGraph。",
+      "POST /agent/chat/stream（SSE）、POST /agent/chat/invoke、GET /agent/capabilities、GET /agent/traces、GET /agent/traces/{trace_id} — 一次请求 = 一次 DeepSeek Harness 回合，无路由。",
   },
   {
     label: "内容与脚本工具",
@@ -292,16 +292,8 @@ export const ZH_AGENT_ROWS: ArchDetailRow[] = [
     detail: "长视频分镜级编排与异步任务状态管理。",
   },
   {
-    label: "planning_bot.py",
-    detail: "Planner → Executor → Replan；复杂多步创作流水线（脚本→分镜→媒体）。",
-  },
-  {
-    label: "orchestrator.py",
-    detail: "LangGraph Supervisor：多 Agent 注册、路由、迭代直至任务完成。",
-  },
-  {
-    label: "router.py",
-    detail: "两级意图路由：关键词表 + LLM 兜底分类 → RouteResult。",
+    label: "chat_service.py / chat_toolsets.py",
+    detail: "主对话入口：一次 Harness 回合 + 按所选能力决定受限工具集；trace 记录回合事件。",
   },
   {
     label: "copywriter_agent.py",
@@ -329,11 +321,11 @@ export const ZH_AGENT_ROWS: ArchDetailRow[] = [
   },
   {
     label: "registry.py",
-    detail: "Agent 清单与元数据注册，供 orchestrator 动态装载。",
+    detail: "工具集（提示词 + 工具列表）注册与缓存，主对话每回合读取一个。",
   },
   {
     label: "agents/base/*",
-    detail: "bot 基类与消息结构复用（非顶层路由入口）。",
+    detail: "工具集基类（提示词 + 工具），不做路由或协作。",
   },
 ];
 
@@ -572,7 +564,7 @@ export const ZH_LL_INFRA: ArchInfraRow[] = [
   },
   {
     label: "DeepSeek",
-    detail: "deepseek-chat 等；DEEPSEEK_API_KEY。",
+    detail: "模型目录来自 DeepSeek Harness sdk profile；自建网关用 DEEPSEEK_BASE_URL + LLM_MODEL；DEEPSEEK_API_KEY。",
   },
   {
     label: "字节豆包 Doubao",
@@ -808,9 +800,9 @@ export const EN_API_ROWS: ArchDetailRow[] = [
     detail: "POST /multimodal/analyze, /multimodal/chat — media understanding + chat context.",
   },
   {
-    label: "Multi-agent",
+    label: "Main-chat Harness turn",
     detail:
-      "GET /multi-agent/agents; POST /multi-agent/invoke, /multi-agent/stream (SSE); traces GET /multi-agent/traces, …/{trace_id}.",
+      "POST /agent/chat/stream (SSE), /agent/chat/invoke; GET /agent/capabilities, /agent/traces, /agent/traces/{trace_id}. One request is one DeepSeek Harness turn, no routing.",
   },
   {
     label: "Script & copy",
@@ -920,16 +912,8 @@ export const EN_AGENT_ROWS: ArchDetailRow[] = [
     detail: "Long-form video storyboard orchestration and async task state.",
   },
   {
-    label: "planning_bot.py",
-    detail: "Plan–execute–replan for long workflows.",
-  },
-  {
-    label: "orchestrator.py",
-    detail: "LangGraph supervisor over registered agents.",
-  },
-  {
-    label: "router.py",
-    detail: "Keyword routing plus LLM fallback to RouteResult.",
+    label: "chat_service.py / chat_toolsets.py",
+    detail: "Main-chat entry: one Harness turn plus a restricted tool set chosen by the selected capability; the trace records turn events.",
   },
   {
     label: "copywriter_agent.py",
@@ -957,11 +941,11 @@ export const EN_AGENT_ROWS: ArchDetailRow[] = [
   },
   {
     label: "registry.py",
-    detail: "Agent registry metadata for orchestrator.",
+    detail: "Tool bundle registry (prompt + tools); the main chat reads one per Harness turn.",
   },
   {
     label: "agents/base/*",
-    detail: "Shared bot base classes and message helpers.",
+    detail: "Tool bundle base class (prompt + tools). No routing or collaboration.",
   },
 ];
 

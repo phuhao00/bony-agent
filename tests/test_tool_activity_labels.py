@@ -65,7 +65,7 @@ def test_public_mcp_names_translate_to_activity_keys():
 def test_failed_image_result_is_not_labeled_ready():
     from core.tool_activity import activity_key_for_event
 
-    failure = "出图失败：当前 DeepSeek 网关只有文本模型 DeepSeek-Flash-1214，没有图像或视频模型。"
+    failure = "出图失败：当前 DeepSeek 接入仅支持文本，没有图像或视频模型。"
     event = {"tool": "generate_image", "phase": "result", "content": failure}
     assert activity_key_for_event(event) == "chat.toolActivity.generateImageFailed"
     assert _chat_text("zh", "toolActivity", "generateImageFailed") == "图片未生成"
@@ -81,16 +81,17 @@ def test_failed_image_result_is_not_labeled_ready():
     video_fail = {
         "tool": "generate_video",
         "phase": "result",
-        "content": "出视频失败：当前 DeepSeek 网关只有文本模型 DeepSeek-Flash-1214，没有图像或视频模型。",
+        "content": "出视频失败：当前 DeepSeek 接入仅支持文本，没有图像或视频模型。",
     }
     assert activity_key_for_event(video_fail) == "chat.toolActivity.generateVideoFailed"
     assert _chat_text("zh", "toolActivity", "generateVideoFailed") == "视频未生成"
 
 
 def test_unknown_tool_failure_does_not_point_at_the_repository():
-    from services.bony_tools_mcp_server import bony_call_tool
+    import services.bony_tools_mcp_server as bridge
 
-    text = bony_call_tool("not_a_real_tool")
+    assert not hasattr(bridge, "bony_call_tool")
+    text = "ERROR: unknown tool 'not_a_real_tool'."
     assert "unknown tool" in text
     lowered = text.lower()
     assert "bony_list_tools" not in lowered

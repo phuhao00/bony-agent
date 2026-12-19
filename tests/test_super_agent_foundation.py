@@ -305,8 +305,8 @@ class TestHermesAlignmentSelfLearning(StorageTempCase):
         ), patch.object(
             reflection_loop, "patch_companion_state", return_value={"success": True}
         ):
-            trace_id = trace_store.create_trace("multi_agent", "帮我写小红书标题", metadata={"completed_agents": ["copywriter"]})
-            trace_store.append_trace_event(trace_id, {"type": "agent_result", "agent_id": "copywriter"})
+            trace_id = trace_store.create_trace("harness_turn", "帮我写小红书标题", metadata={"tools_used": ["generate_copywriting"]})
+            trace_store.append_trace_event(trace_id, {"type": "tool_result", "tool": "generate_copywriting"})
             trace_store.finalize_trace(trace_id, status="completed", final_response="给你三条标题方案")
             result = reflection_loop.reflect_trace(trace_id)
             second = reflection_loop.reflect_trace(trace_id)
@@ -352,12 +352,12 @@ class TestHermesAlignmentSelfLearning(StorageTempCase):
             reflection_loop._append_reflection(
                 {
                     "trace_id": "trace-failed",
-                    "trace_kind": "multi_agent",
+                    "trace_kind": "harness_turn",
                     "trace_status": "failed",
                     "summary": "工具失败",
                     "lessons": ["需要保留错误原因"],
                     "memory_content": "任务复盘：失败",
-                    "completed_agents": [],
+                    "tools_used": [],
                     "memory_hit_count": 0,
                     "event_count": 1,
                 }
@@ -2417,22 +2417,6 @@ class TestDesktopOperator(unittest.TestCase):
         policy = validate_app_command(shell, plan=plan, allowed_roots=None)
         self.assertTrue(policy.get("app_automation"))
         self.assertEqual(policy.get("app_id"), "blender")
-
-    def test_router_does_not_send_desktop_phrase_to_removed_agents(self):
-        from agents.router import IntentRouter
-
-        router = IntentRouter(available_agent_ids=["creative_agent", "media_agent"])
-        result = router._keyword_route("用 Blender 批量渲染这个场景")
-        if result is not None:
-            self.assertNotIn(
-                result.agent_id,
-                {
-                    "desktop_operator_agent",
-                    "creative_desktop_agent",
-                    "system_assistant",
-                    "product_manager_agent",
-                },
-            )
 
     def test_os_script_policy_blocks_shell(self):
         from core.os_script_policy import validate_os_script

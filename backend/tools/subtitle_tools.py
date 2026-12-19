@@ -40,7 +40,7 @@ SUBTITLE_STYLES = [
 ]
 
 
-def generate_subtitle_for_video(client, video_prompt: str, title: str = "") -> str:
+def generate_subtitle_for_video(video_prompt: str, title: str = "") -> str:
     """生成适合嵌入视频的简短字幕文案"""
     prompt = f"""请为以下视频内容生成一句简短的字幕文案，将显示在视频画面底部。
 
@@ -58,12 +58,9 @@ def generate_subtitle_for_video(client, video_prompt: str, title: str = "") -> s
 请直接输出字幕文案，不要包含任何格式标记或说明。"""
 
     try:
-        response = client.chat.completions.create(
-            model="glm-4-plus",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=100
-        )
-        subtitle = response.choices[0].message.content.strip()
+        from core.dsh_runtime import complete_text
+
+        subtitle = complete_text(prompt)
         subtitle = subtitle.strip('"\'""''')
         return subtitle[:30]
     except Exception as e:
@@ -81,7 +78,6 @@ def add_subtitle_to_prompt(original_prompt: str, subtitle_text: str) -> str:
 
 
 def generate_subtitle_text(
-    client,
     video_description: str,
     narration_text: str = "",
     style: str = "informative"
@@ -89,7 +85,7 @@ def generate_subtitle_text(
     """生成字幕文本（如果没有配音文案，则生成新的）"""
     if narration_text:
         return narration_text
-    return generate_narration_script(client, video_description, style)
+    return generate_narration_script(video_description, style)
 
 
 def generate_subtitle_image(

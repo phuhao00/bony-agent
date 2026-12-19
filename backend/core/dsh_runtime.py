@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import secrets
 import os
 import queue
 import re
@@ -18,6 +19,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
 
@@ -34,7 +36,8 @@ def _forward_harness_stderr() -> None:
 
     class _Bridge(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
-            logger.info("%s", record.getMessage())
+            # Runtime diagnostics may contain profile data or provider responses.
+            logger.debug("[dsh] runtime diagnostic (%s)", record.levelname)
 
     harness_logger.addHandler(_Bridge())
     harness_logger.setLevel(logging.INFO)
@@ -64,17 +67,17 @@ if _VENDOR_SDK.is_dir() and str(_VENDOR_SDK) not in sys.path:
 
 
 def ai_runtime() -> str:
-    """Return ``dsh`` (default) or ``legacy`` emergency ChatOpenAI path."""
+    """Configured ``AI_RUNTIME``. Only ``dsh`` is supported; other values fail readiness."""
     return (os.getenv("AI_RUNTIME") or "dsh").strip().lower() or "dsh"
 
 
 def use_dsh() -> bool:
-    return ai_runtime() != "legacy"
+    """Every model call goes through the Harness. There is no ChatOpenAI path."""
+    return True
 
 
 def agent_turn_runtime() -> str:
-    """Runtime label for a registered-agent turn."""
-    return "deepseek-harness" if use_dsh() else "legacy"
+    return "deepseek-harness"
 
 
 def describe_dsh_binary() -> dict[str, Any]:
@@ -122,8 +125,8 @@ _ALLOW_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 
 
 def sanitize_mcp_tool_name(name: str) -> str:
-    """Match bony_tools_mcp_server registration (ASCII, max 64)."""
-    return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in str(name))[:64]
+    """Reject invalid names instead of aliasing two permissions by truncation."""
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) and len(MCP_PUBLIC_PREFIX + name) <= 64 else ""
 
 
 def mcp_public_tool_name(name: str) -> str:
@@ -136,10 +139,11 @@ def mcp_public_tool_name(name: str) -> str:
 
 
 # Escape hatches that can call the whole catalog. Agents never receive them.
-_MCP_META_TOOLS = frozenset({"bony_call_tool", "bony_list_tools"})
+_MCP_META_TOOLS = frozenset({"bony_call_tool", "bony_list_tools", "publish_content", "agent_reach_install"})
+_ALLOW_KEY = secrets.token_bytes(32)
 
 
-def publish_tool_allowlist(names: Iterable[str]) -> str:
+def publish_tool_allowlist(names: Iterable[str], scope: Optional[dict] = None) -> str:
     """Persist one agent's tool names and return the id the MCP URL carries.
 
     The sdk profile connects this MCP server once, when the process starts.
@@ -155,12 +159,15 @@ def publish_tool_allowlist(names: Iterable[str]) -> str:
         }
     )
     payload = "\n".join(cleaned)
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    if scope and "search_knowledge_base" in cleaned:
+        payload += "\n" + json.dumps(scope, sort_keys=True)
+    digest = hashlib.blake2b(payload.encode(), key=_ALLOW_KEY, digest_size=8).hexdigest()
     directory = dsh_home() / "tool-allow"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{digest}.txt"
     if not path.is_file():
         path.write_text(payload + ("\n" if payload else ""), encoding="utf-8")
+        path.chmod(0o600)
     return digest
 
 
@@ -174,65 +181,29 @@ def default_workspace_cwd() -> str:
 
 
 def _ensure_deepseek_env_from_provider() -> dict[str, str]:
-    """Map bony LLM_* credentials into child env for DSH adapters."""
-    from core.llm_provider import (
-        PROVIDERS,
-        get_alibaba_base_url,
-        get_api_key,
-        get_current_model,
-        get_provider_config,
-        get_provider_id,
-    )
+    """Keep gateway credentials out of the official adapter and auxiliary services."""
+    from core.llm_provider import credential_env_names, deepseek_on_official_api, get_api_key, get_provider_config, get_provider_id
 
-    env: dict[str, str] = {}
+    env = {name: "" for name in credential_env_names()}
     pid = get_provider_id()
-    key = get_api_key(pid) or ""
-    config = get_provider_config()
-    model = get_current_model()
-
-    # Always surface DeepSeek credentials when present (official adapter).
-    ds_key = get_api_key("deepseek") or os.getenv("DEEPSEEK_API_KEY") or ""
-    if ds_key:
-        env["DEEPSEEK_API_KEY"] = ds_key
-    ds_base = (os.getenv("DEEPSEEK_BASE_URL") or "").strip()
-    if ds_base:
-        env["DEEPSEEK_BASE_URL"] = ds_base
-
-    # Mirror current provider key into its native env var for pi-ai routes.
-    if key:
-        env[config.api_key_env] = key
-        if pid == "alibaba":
-            env.setdefault("DASHSCOPE_API_KEY", key)
-            env.setdefault("ALIBABA_API_KEY", key)
-        if pid == "deepseek":
-            env["DEEPSEEK_API_KEY"] = key
-
-    # When current provider is deepseek, prefer official messages API base.
-    if pid == "deepseek" and not env.get("DEEPSEEK_BASE_URL"):
-        base = (config.base_url or "").rstrip("/")
-        if base.endswith("/v1"):
-            base = base[: -len("/v1")]
-        if base:
-            env["DEEPSEEK_BASE_URL"] = base
-
-    env["BONY_LLM_PROVIDER"] = pid
-    env["BONY_LLM_MODEL"] = model
-    env["BONY_TOOLS_MCP_URL"] = bony_tools_mcp_url()
-
-    # Ensure OpenAI-compat keys exist for pi-ai hand-declared routes.
-    for alt_pid, alt_cfg in PROVIDERS.items():
-        alt_key = get_api_key(alt_pid)
-        if alt_key:
-            env.setdefault(alt_cfg.api_key_env, alt_key)
-            if alt_pid == "alibaba":
-                env.setdefault("DASHSCOPE_API_KEY", alt_key)
-
-    if pid == "alibaba":
-        env["BONY_LLM_BASE_URL"] = get_alibaba_base_url().rstrip("/")
-    else:
-        env["BONY_LLM_BASE_URL"] = (config.base_url or "").rstrip("/")
-
+    slot = get_provider_config().api_key_env
+    if pid == "deepseek" and not deepseek_on_official_api():
+        slot = "BONY_GATEWAY_KEY"
+    elif pid == "deepseek":
+        # llm-deepseek reads baseURL from this variable when its config is null;
+        # an empty string is an invalid URL and the adapter fails to load.
+        env["DEEPSEEK_BASE_URL"] = _OFFICIAL_DEEPSEEK_ROOT
+    env[slot] = get_api_key(pid) or ""
     return env
+
+
+_OFFICIAL_DEEPSEEK_ROOT = "https://api.deepseek.com"
+# Official DeepSeek adapters shipped in the profiles. On a custom gateway they
+# are disabled so they neither load nor read a credential.
+_OFFICIAL_DEEPSEEK_ADAPTERS = {
+    "sdk": ("llm-deepseek", "llm-deepseek-account"),
+    "sdk-minimal": ("llm-deepseek",),
+}
 
 
 def resolve_dsh_provider_model() -> tuple[str, str, Optional[str], Optional[int]]:
@@ -244,10 +215,9 @@ def resolve_dsh_provider_model() -> tuple[str, str, Optional[str], Optional[int]
     max_tokens_raw = (os.getenv("DSH_MAX_TOKENS") or "").strip()
     max_tokens = int(max_tokens_raw) if max_tokens_raw.isdigit() else None
 
-    # Every configured provider, including DeepSeek, uses the shipped llm-pi-ai
-    # plugin (OpenAI-compatible base URL + apiKeyEnv). A second plugin id is
-    # skipped by the runtime and surfaces as "no adapter registered".
-    route = f"bony-{pid}"
+    from core.llm_provider import deepseek_on_official_api
+
+    route = "deepseek-official" if pid == "deepseek" and deepseek_on_official_api() else f"bony-{pid}"
     return route, model, get_api_key(pid), max_tokens
 
 
@@ -263,7 +233,14 @@ def _yaml_quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _pi_ai_providers_yaml(route: str, display_name: str, api_key_env: str, base_url: str, models: list[str]) -> str:
+def _pi_ai_providers_yaml(
+    route: str,
+    display_name: str,
+    api_key_env: str,
+    base_url: str,
+    models: list[str],
+    image_models: Iterable[str] = (),
+) -> str:
     lines = [
         f"{route}:",
         f"  displayName: {_yaml_quote(display_name)}",
@@ -272,11 +249,13 @@ def _pi_ai_providers_yaml(route: str, display_name: str, api_key_env: str, base_
         f"  baseURL: {_yaml_quote(base_url)}",
         "  models:",
     ]
+    image_set = set(image_models)
     for model_id in models:
         quoted = _yaml_quote(model_id)
         lines.append(f"    - id: {quoted}")
-        lines.append(f"      name: {quoted}")
-        lines.append("      contextWindow: 128000")
+        if model_id in image_set:
+            lines.append("      input: [text, image]")
+        # Context, output and other defaults belong to llm-pi-ai.
     return "\n".join(lines)
 
 
@@ -315,15 +294,7 @@ def write_provider_patch(profile: str = "sdk-minimal") -> Path:
     already include id ``llm-pi-ai`` (sdk) get a config overlay. Reusing a custom
     plugin id is skipped by the runtime and leaves the provider with no adapter.
     """
-    from core.llm_provider import (
-        PROVIDERS,
-        deepseek_selectable_models,
-        get_alibaba_base_url,
-        get_current_model,
-        get_deepseek_base_url,
-        get_freellm_base_url,
-        get_provider_id,
-    )
+    from core.llm_provider import get_current_model, get_provider_config, get_provider_id
 
     pid = get_provider_id()
     out = dsh_home() / "patches"
@@ -331,30 +302,28 @@ def write_provider_patch(profile: str = "sdk-minimal") -> Path:
     safe_profile = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in (profile or "sdk-minimal"))
     path = out / f"provider-{safe_profile}.patch.yml"
 
-    cfg = PROVIDERS.get(pid) or PROVIDERS["alibaba"]
-    if pid == "alibaba":
-        base_url = get_alibaba_base_url().rstrip("/")
-    elif pid == "freellm":
-        base_url = get_freellm_base_url().rstrip("/")
-    elif pid == "deepseek":
-        base_url = get_deepseek_base_url().rstrip("/")
-    else:
-        base_url = (cfg.base_url or "").rstrip("/")
+    cfg = get_provider_config()
+    base_url = cfg.base_url.rstrip("/")
     model = get_current_model()
-    if pid == "deepseek":
-        models = deepseek_selectable_models()
-    else:
-        models = list(cfg.available_models or [])
+    models = [] if pid == "deepseek" else list(cfg.available_models or [])
     if model and model not in models:
         models.insert(0, model)
-    if not models and model:
-        models = [model]
+    image_models: list[str] = []
+    if pid == "deepseek":
+        from core.llm_provider import deepseek_vision_model
+
+        vision = deepseek_vision_model()
+        if vision:
+            image_models.append(vision)
+            if vision not in models:
+                models.append(vision)
     providers = _pi_ai_providers_yaml(
         f"bony-{pid}",
         f"Bony {cfg.name}",
-        cfg.api_key_env,
+        "BONY_GATEWAY_KEY" if pid == "deepseek" else cfg.api_key_env,
         base_url,
         models,
+        image_models,
     )
     header = "# Auto-generated by bony-agent core.dsh_runtime — do not edit by hand.\n"
     if profile in _PROFILES_NEED_PI_AI_INSERT:
@@ -376,15 +345,49 @@ def write_provider_patch(profile: str = "sdk-minimal") -> Path:
             "    providers:\n"
             f"{_indent_block(providers, 6)}\n"
         )
+    if pid == "deepseek":
+        for adapter in _OFFICIAL_DEEPSEEK_ADAPTERS.get(profile, ()):
+            content += f"- id: {adapter}\n  disabled: true\n"
     path.write_text(content, encoding="utf-8")
+    return path
+
+
+def write_persona_patch(system_prompt: str) -> Path:
+    """Put agent instructions in the sdk profile's system-prompt plugin.
+
+    ``personaPrefix`` becomes the model's system message on every request of
+    this process. It is not written into the session history, so a resumed
+    session picks up the instructions of the process that resumes it.
+    """
+    text = (system_prompt or "").strip()
+    digest = hashlib.sha256(text.encode()).hexdigest()[:16]
+    out = dsh_home() / "patches"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"persona-{digest}.patch.yml"
+    if not path.is_file():
+        path.write_text(
+            "# Auto-generated by bony-agent core.dsh_runtime — do not edit by hand.\n"
+            "- id: system-prompt\n"
+            "  config:\n"
+            "    includeHarnessIdentity: false\n"
+            f"    personaPrefix: {_yaml_quote(text)}\n",
+            encoding="utf-8",
+        )
     return path
 
 
 def write_mcp_patch(allow_id: str = "") -> Path:
     """Materialize MCP client patch. allow_id limits tools/list for this process."""
+    from core.augmented_llm import MCP_TOOL_CALL_TIMEOUT_S
+
     template = (_PATCHES_DIR / "bony-mcp.patch.yml").read_text(encoding="utf-8")
     url = bony_tools_mcp_url(allow_id or None)
     rendered = template.replace("http://127.0.0.1:36850/mcp", url)
+    rendered = re.sub(
+        r"toolCallTimeoutMs:\s*\d+",
+        f"toolCallTimeoutMs: {int(MCP_TOOL_CALL_TIMEOUT_S * 1000)}",
+        rendered,
+    )
     out = dsh_home() / "patches"
     out.mkdir(parents=True, exist_ok=True)
     name = f"bony-mcp-{allow_id}.patch.yml" if allow_id else "bony-mcp.patch.yml"
@@ -401,17 +404,22 @@ def _import_harness():
     except ImportError as exc:
         raise RuntimeError(
             "deepseek_harness SDK not importable. Ensure vendor/deepseek-harness-sdk "
-            "is on PYTHONPATH, or pip install deepseek-harness-sdk. "
-            "Set AI_RUNTIME=legacy to use ChatOpenAI emergency fallback."
+            "is on PYTHONPATH, or install the official deepseek-harness-sdk wheel."
         ) from exc
 
 
 class DshHarnessPool:
-    """Process-scoped harness instances keyed by profile."""
+    """Shared harness processes for turns that keep no conversation.
+
+    Keyed by profile, tool set and instructions. Idle processes beyond
+    ``DSH_MAX_SHARED_HOSTS`` are closed, least recently used first.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._harnesses: dict[str, Any] = {}
+        self._active: dict[str, int] = {}
+        self._used: dict[str, float] = {}
         self._fingerprint = ""
 
     def _current_fingerprint(self) -> str:
@@ -427,59 +435,105 @@ class DshHarnessPool:
         digest = hashlib.sha256(key.encode()).hexdigest()[:12]
         cfg = get_provider_config()
         base = cfg.base_url or ""
-        return f"{pid}|{get_current_model()}|{digest}|{base}"
+        identity = (pid, get_current_model(), digest, base, os.getenv("DSH_BIN"), str(dsh_home()),
+                    bony_tools_mcp_url(), os.getenv("DSH_MAX_TOKENS"), os.getenv("LLM_VISION_MODEL"))
+        return hashlib.sha256(repr(identity).encode()).hexdigest()
 
-    def get(
+    def host_key(
         self,
         *,
         profile: str,
         cwd: Optional[str] = None,
         with_mcp: bool = False,
         tool_names: Optional[Iterable[str]] = None,
-    ) -> Any:
-        """Reuse one dsh process for the same provider, model, profile, and tool set.
+        knowledge_scope: Optional[dict] = None,
+        model: Optional[str] = None,
+        system_prompt: Optional[str] = None,
+    ) -> tuple[str, str]:
+        """Return ``(key, allow_id)`` for one process configuration.
 
-        DeepSeekHarness keeps its subprocess across run() calls. A provider or
-        model change drops the pool. A different agent tool set uses another
-        process because the sdk profile reads tools/list once at startup.
+        The sdk profile reads MCP tools/list and its system prompt once, when
+        the process starts, so each tool set and instruction text is its own
+        process. ``model`` selects another model on the same route (the vision
+        model). A provider, model or key change changes the fingerprint.
         """
         allow_id = ""
         if with_mcp:
             # None is an empty allow list, not the full MCP catalog.
-            allow_id = publish_tool_allowlist(tool_names or [])
-        fingerprint = self._current_fingerprint()
-        mcp_key = "off"
-        if with_mcp:
-            mcp_key = allow_id or "all"
-        key = f"{profile}|{cwd or ''}|mcp={mcp_key}|{fingerprint}"
+            allow_id = publish_tool_allowlist(tool_names or [], knowledge_scope)
+        persona = hashlib.sha256(system_prompt.strip().encode()).hexdigest()[:16] if system_prompt else "-"
+        mcp_key = (allow_id or "all") if with_mcp else "off"
+        key = f"{profile}|{cwd or ''}|mcp={mcp_key}|model={model or ''}|persona={persona}|{self._current_fingerprint()}"
+        return key, allow_id
+
+    def _sweep(self, fingerprint: str) -> list[Any]:
+        """Drop idle processes from an older provider/model, then idle ones over the cap."""
         stale: list[Any] = []
-        with self._lock:
-            if self._fingerprint != fingerprint:
-                stale = list(self._harnesses.values())
-                self._harnesses.clear()
-                self._fingerprint = fingerprint
-            existing = self._harnesses.get(key)
-            if existing is not None:
-                harness = existing
-                logger.debug("[dsh] reuse harness profile=%s mcp=%s", profile, mcp_key)
-            else:
-                harness = self._create(
-                    profile=profile,
-                    cwd=cwd,
-                    with_mcp=with_mcp,
-                    allow_id=allow_id,
-                )
-                self._harnesses[key] = harness
-        for old in stale:
-            if old is harness:
-                continue
+        if self._fingerprint != fingerprint:
+            stale = [h for k, h in self._harnesses.items() if not self._active.get(k)]
+            self._harnesses = {k: h for k, h in self._harnesses.items() if self._active.get(k)}
+            self._fingerprint = fingerprint
+        cap = max(1, int(os.getenv("DSH_MAX_SHARED_HOSTS", "4") or "4"))
+        idle = sorted((k for k in self._harnesses if not self._active.get(k)), key=lambda k: self._used.get(k, 0.0))
+        while len(self._harnesses) > cap and idle:
+            stale.append(self._harnesses.pop(idle.pop(0)))
+        return stale
+
+    @staticmethod
+    def _close_quietly(harnesses: Iterable[Any]) -> None:
+        for old in harnesses:
             try:
                 old.close()
             except Exception as exc:
-                logger.warning("[dsh] close stale harness failed: %s", exc)
-        return harness
+                logger.warning("[dsh] close harness failed: %s", exc)
 
-    def _create(self, *, profile: str, cwd: Optional[str], with_mcp: bool, allow_id: str = "") -> Any:
+    @contextmanager
+    def lease(self, *, profile: str, **options: Any) -> Iterator[Any]:
+        """Yield a shared harness that is not evicted while the caller uses it."""
+        key, allow_id = self.host_key(profile=profile, **options)
+        fingerprint = self._current_fingerprint()
+        with self._lock:
+            stale = self._sweep(fingerprint)
+            harness = self._harnesses.get(key)
+            if harness is None:
+                harness = self._create(
+                    profile=profile,
+                    cwd=options.get("cwd"),
+                    with_mcp=bool(options.get("with_mcp")),
+                    allow_id=allow_id,
+                    model=options.get("model"),
+                    system_prompt=options.get("system_prompt"),
+                )
+                self._harnesses[key] = harness
+            self._active[key] = self._active.get(key, 0) + 1
+            self._used[key] = time.monotonic()
+        self._close_quietly(stale)
+        try:
+            yield harness
+        finally:
+            with self._lock:
+                count = self._active.pop(key, 1) - 1
+                if count > 0:
+                    self._active[key] = count
+                self._used[key] = time.monotonic()
+                stale = self._sweep(self._fingerprint)
+            self._close_quietly(stale)
+
+    def get(self, *, profile: str, **options: Any) -> Any:
+        """Cached harness for one configuration. Callers that run turns use ``lease``."""
+        with self.lease(profile=profile, **options) as harness:
+            return harness
+
+    def _create(
+        self,
+        *,
+        profile: str,
+        cwd: Optional[str],
+        with_mcp: bool,
+        allow_id: str = "",
+        model: Optional[str] = None,
+        system_prompt: Optional[str] = None,
+    ) -> Any:
         from core.llm_provider import prepare_chat_provider
 
         # Refuse empty keys; FreeLLM cooldown switches to another ready model first.
@@ -489,23 +543,20 @@ class DshHarnessPool:
         DeepSeekHarness, DeepSeekHarnessConfig = _import_harness()
         home = str(dsh_home())
         workspace = cwd or default_workspace_cwd()
-        provider, model, _api_key, max_tokens = resolve_dsh_provider_model()
+        provider, default_model, _api_key, max_tokens = resolve_dsh_provider_model()
+        model = model or default_model
         env = _ensure_deepseek_env_from_provider()
-        env["BONY_TOOLS_MCP_URL"] = bony_tools_mcp_url(allow_id or None)
-        # SDK copies config.api_key into DEEPSEEK_API_KEY. llm-pi-ai reads apiKeyEnv.
-        harness_api_key = None
-        harness_base = None
         patches: list[str] = []
-
-        provider_patch = write_provider_patch(profile)
-        if provider_patch.stat().st_size > 40:
-            patches.append(str(provider_patch))
+        if provider != "deepseek-official":
+            patches.append(str(write_provider_patch(profile)))
 
         for extra in extra_profile_patches(profile):
             patches.append(str(extra))
 
         if with_mcp and profile == "sdk":
             patches.append(str(write_mcp_patch(allow_id)))
+        if system_prompt and profile == "sdk":
+            patches.append(str(write_persona_patch(system_prompt)))
 
         dsh_bin = (os.getenv("DSH_BIN") or "").strip() or None
         cfg = DeepSeekHarnessConfig(
@@ -517,20 +568,16 @@ class DshHarnessPool:
             profile=profile,
             patches=tuple(patches),
             env=env,
-            api_key=harness_api_key,
-            base_url=harness_base,
             dsh_bin=dsh_bin,
             initialize_timeout_seconds=float(os.getenv("DSH_INIT_TIMEOUT", "45") or "45"),
             approval_requests=False,
         )
         logger.info(
-            "[dsh] create harness profile=%s provider=%s model=%s cwd=%s patches=%d allow=%s",
+            "[dsh] create harness profile=%s provider=%s model=%s patches=%d",
             profile,
             provider,
             model,
-            workspace,
             len(patches),
-            allow_id or "-",
         )
         harness = DeepSeekHarness(cfg)
         return harness
@@ -539,6 +586,8 @@ class DshHarnessPool:
         with self._lock:
             items = list(self._harnesses.items())
             self._harnesses.clear()
+            self._active.clear()
+            self._used.clear()
         for key, harness in items:
             try:
                 harness.close()
@@ -554,7 +603,142 @@ def get_pool() -> DshHarnessPool:
     return _POOL
 
 
+def conversation_session_id(conversation_id: str) -> str:
+    """Harness session id for an app conversation id (web thread, chat-platform thread).
+
+    Derived, so arbitrary client ids never become runtime paths.
+    """
+    digest = hashlib.sha256(str(conversation_id).encode()).hexdigest()[:32]
+    return f"conv-{digest}"
+
+
+class _ConversationHost:
+    __slots__ = ("key", "harness", "attached", "used")
+
+    def __init__(self, key: str, harness: Any) -> None:
+        self.key = key
+        self.harness = harness
+        self.attached = False
+        self.used = time.monotonic()
+
+
+class DshConversationHosts:
+    """One runtime process per live conversation, holding its native session.
+
+    The runtime lets exactly one process write a session (``session.lock``),
+    and an sdk process fixes its MCP tool list and system prompt at start.
+    So a conversation keeps its process while tools and instructions stay the
+    same. When they change (another capability, companion tone, model), the
+    old process is closed, which releases the session, and a new process
+    resumes it from ``DSH_HOME/sessions`` with the full history. Each turn
+    sends only that turn's content blocks.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._hosts: dict[str, _ConversationHost] = {}
+        self._turn_locks: dict[str, threading.Lock] = {}
+
+    def _turn_lock(self, sid: str) -> threading.Lock:
+        with self._lock:
+            return self._turn_locks.setdefault(sid, threading.Lock())
+
+    def _evict_idle(self, keep: str) -> list[Any]:
+        cap = max(1, int(os.getenv("DSH_MAX_CONVERSATION_HOSTS", "3") or "3"))
+        stale: list[Any] = []
+        for sid in sorted(self._hosts, key=lambda s: self._hosts[s].used):
+            if len(self._hosts) <= cap:
+                break
+            lock = self._turn_locks.get(sid)
+            if sid == keep or (lock is not None and lock.locked()):
+                continue
+            stale.append(self._hosts.pop(sid).harness)
+        return stale
+
+    def run(
+        self,
+        conversation_id: str,
+        content: Any,
+        *,
+        system_prompt: Optional[str],
+        tool_names: Optional[Iterable[str]],
+        knowledge_scope: Optional[dict] = None,
+        cwd: Optional[str] = None,
+        on_notification: Optional[Callable[[Any], None]] = None,
+    ) -> Any:
+        sid = conversation_session_id(conversation_id)
+        workspace = cwd or default_workspace_cwd()
+        names = list(tool_names) if tool_names is not None else []
+        key, allow_id = _POOL.host_key(
+            profile="sdk", cwd=workspace, with_mcp=True, tool_names=names,
+            knowledge_scope=knowledge_scope, system_prompt=system_prompt,
+        )
+        with self._turn_lock(sid):
+            stale: list[Any] = []
+            with self._lock:
+                host = self._hosts.get(sid)
+                if host is not None and host.key != key:
+                    logger.info("[dsh] conversation %s: tools/instructions changed, moving session", sid)
+                    stale.append(self._hosts.pop(sid).harness)
+                    host = None
+            # Closing first releases session.lock for the new process.
+            _POOL._close_quietly(stale)
+            if host is None:
+                harness = _POOL._create(profile="sdk", cwd=workspace, with_mcp=True,
+                                        allow_id=allow_id, system_prompt=system_prompt)
+                host = _ConversationHost(key, harness)
+                with self._lock:
+                    self._hosts[sid] = host
+                    evicted = self._evict_idle(keep=sid)
+                _POOL._close_quietly(evicted)
+            if not host.attached:
+                self._attach(host, sid)
+            host.used = time.monotonic()
+            logger.info("[dsh] conversation turn session=%s tools=%d", sid, len(names))
+            try:
+                return host.harness.run(content, session_id=sid, on_notification=on_notification)
+            except Exception:
+                # The persisted session survives; the next turn resumes it in a fresh process.
+                with self._lock:
+                    if self._hosts.get(sid) is host:
+                        self._hosts.pop(sid)
+                _POOL._close_quietly([host.harness])
+                raise
+
+    @staticmethod
+    def _attach(host: _ConversationHost, sid: str) -> None:
+        """Resume a persisted session, or let the first query create it."""
+        try:
+            host.harness.resume_session(sid)
+            logger.info("[dsh] resumed session %s", sid)
+        except Exception as exc:
+            if "not found" not in str(exc).lower():
+                raise
+        host.attached = True
+
+    def close(self, conversation_id: str) -> None:
+        sid = conversation_session_id(conversation_id)
+        with self._lock:
+            host = self._hosts.pop(sid, None)
+        if host is not None:
+            _POOL._close_quietly([host.harness])
+
+    def close_all(self) -> None:
+        with self._lock:
+            hosts = list(self._hosts.values())
+            self._hosts.clear()
+        _POOL._close_quietly(h.harness for h in hosts)
+
+
+_CONVERSATIONS = DshConversationHosts()
+
+
+def get_conversations() -> DshConversationHosts:
+    return _CONVERSATIONS
+
+
 def shutdown_dsh_runtime() -> None:
+    _CONVERSATIONS.close_all()
     _POOL.close_all()
 
 
@@ -574,9 +758,9 @@ def run_completion(
     text = prompt
     if system_prompt:
         text = f"[System]\n{system_prompt.strip()}\n\n[User]\n{prompt}"
-    harness = _POOL.get(profile="sdk-minimal", cwd=cwd, with_mcp=False)
     sid = session_id or f"completion-{uuid.uuid4().hex[:12]}"
-    return harness.run(text, session_id=sid, on_notification=on_notification)
+    with _POOL.lease(profile="sdk-minimal", cwd=cwd, with_mcp=False) as harness:
+        return harness.run(text, session_id=sid, on_notification=on_notification)
 
 
 async def arun_completion(
@@ -597,6 +781,58 @@ async def arun_completion(
     )
 
 
+def complete_text(prompt: str, *, system_prompt: Optional[str] = None, cwd: Optional[str] = None) -> str:
+    """One sdk-minimal turn returning final text. Access failures raise ``LLMAccessError``."""
+    from core.llm_provider import access_failure_from_result
+
+    result = run_completion(prompt, system_prompt=system_prompt, cwd=cwd)
+    failure = access_failure_from_result(result)
+    if failure is not None:
+        raise failure
+    return str(getattr(result, "final_response", "") or "").strip()
+
+
+VISION_UNAVAILABLE = "当前 DeepSeek 接入没有能读图的模型。自建网关请在 LLM_VISION_MODEL 配置视觉模型。"
+
+
+def image_block(data_uri: str) -> dict:
+    """Convert ``data:<mime>;base64,<data>`` to a Harness image content block."""
+    header, sep, data = (data_uri or "").partition(",")
+    if not sep or not header.startswith("data:") or ";base64" not in header:
+        raise ValueError("image must be a base64 data URI")
+    mime = header[5:].split(";", 1)[0] or "image/png"
+    return {"type": "image", "data": data, "mimeType": mime}
+
+
+def run_vision_completion(
+    prompt: str,
+    images: Iterable[str],
+    *,
+    system_prompt: Optional[str] = None,
+    cwd: Optional[str] = None,
+) -> str:
+    """One sdk-minimal turn with native image blocks on the configured vision model.
+
+    ``images`` are base64 data URIs. Returns the final text; access failures raise
+    ``LLMAccessError`` without switching provider or model.
+    """
+    from core.llm_provider import LLMAccessError, access_failure_from_result, deepseek_vision_model, get_provider_id
+
+    model = deepseek_vision_model() if get_provider_id() == "deepseek" else ""
+    if not model:
+        raise LLMAccessError(400, VISION_UNAVAILABLE)
+    text = prompt
+    if system_prompt:
+        text = f"[System]\n{system_prompt.strip()}\n\n[User]\n{prompt}"
+    blocks = [{"type": "text", "text": text}, *(image_block(uri) for uri in images)]
+    with _POOL.lease(profile="sdk-minimal", cwd=cwd, with_mcp=False, model=model) as harness:
+        result = harness.run(blocks, session_id=f"vision-{uuid.uuid4().hex[:12]}")
+    failure = access_failure_from_result(result)
+    if failure is not None:
+        raise failure
+    return str(getattr(result, "final_response", "") or "").strip()
+
+
 def run_agent_turn(
     prompt: str,
     *,
@@ -606,22 +842,30 @@ def run_agent_turn(
     on_notification: Optional[Callable[[Any], None]] = None,
     time_zone: Optional[str] = None,
     tool_names: Optional[Iterable[str]] = None,
+    knowledge_scope: Optional[dict] = None,
+    conversation_id: Optional[str] = None,
 ) -> Any:
-    """Full agent turn via sdk profile + this agent's MCP tools only."""
-    text = prompt
-    if system_prompt:
-        text = f"[System Instructions]\n{system_prompt.strip()}\n\n[User Task]\n{prompt}"
-    names = list(tool_names) if tool_names is not None else None
-    harness = _POOL.get(profile="sdk", cwd=cwd, with_mcp=True, tool_names=names)
-    sid = session_id or f"agent-{uuid.uuid4().hex[:12]}"
-    logger.info("[dsh] agent turn profile=sdk tools=%s", "-" if names is None else len(names))
+    """Agent turn on the sdk profile with this agent's MCP tools only.
+
+    ``system_prompt`` goes into the process's system-prompt plugin, not the
+    user content. With ``conversation_id`` the turn continues that native
+    session and ``prompt`` is only this turn's input; otherwise it runs on a
+    fresh session in a shared process.
+    """
+    names = list(tool_names) if tool_names is not None else []
     # session/query sends only a non-empty sessionId and contentBlocks.
     del time_zone
-    return harness.run(
-        text,
-        session_id=sid,
-        on_notification=on_notification,
-    )
+    if conversation_id:
+        return _CONVERSATIONS.run(
+            conversation_id, prompt, system_prompt=system_prompt, tool_names=names,
+            knowledge_scope=knowledge_scope, cwd=cwd, on_notification=on_notification,
+        )
+    sid = session_id or f"agent-{uuid.uuid4().hex[:12]}"
+    logger.info("[dsh] agent turn profile=sdk tools=%d", len(names))
+    workspace = cwd or default_workspace_cwd()
+    with _POOL.lease(profile="sdk", cwd=workspace, with_mcp=True, tool_names=names,
+                     knowledge_scope=knowledge_scope, system_prompt=system_prompt) as harness:
+        return harness.run(prompt, session_id=sid, on_notification=on_notification)
 
 
 async def arun_agent_turn(
@@ -633,6 +877,8 @@ async def arun_agent_turn(
     on_notification: Optional[Callable[[Any], None]] = None,
     time_zone: Optional[str] = None,
     tool_names: Optional[Iterable[str]] = None,
+    knowledge_scope: Optional[dict] = None,
+    conversation_id: Optional[str] = None,
 ) -> Any:
     return await asyncio.to_thread(
         run_agent_turn,
@@ -643,6 +889,8 @@ async def arun_agent_turn(
         on_notification=on_notification,
         time_zone=time_zone,
         tool_names=tool_names,
+        knowledge_scope=knowledge_scope,
+        conversation_id=conversation_id,
     )
 
 
@@ -1018,21 +1266,22 @@ def ensure_dsh_ready() -> dict[str, Any]:
         "mcp_url": bony_tools_mcp_url(),
         "ok": False,
     }
-    if not use_dsh():
-        info["ok"] = True
-        info["mode"] = "legacy"
+    if ai_runtime() != "dsh":
+        info["error"] = "AI_RUNTIME 只支持 dsh；legacy/ChatOpenAI 回退已移除。"
         return info
     try:
         _import_harness()
-        write_provider_patch()
-        write_mcp_patch()
         info["provider"], info["model"], _, _ = resolve_dsh_provider_model()
         info["binary"] = describe_dsh_binary()
         info["mode"] = "dsh"
         info["ok"] = bool(info["binary"].get("exists"))
+        if info["ok"]:
+            from core.llm_provider import prepare_chat_provider
+            prepare_chat_provider()
         if not info["ok"]:
             info["error"] = info["binary"].get("error") or "DeepSeek Harness runtime binary is missing"
     except Exception as exc:
+        info["ok"] = False
         info["error"] = str(exc)
         logger.warning("[dsh] ensure_dsh_ready failed: %s", exc)
     return info

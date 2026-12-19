@@ -67,27 +67,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let resp = await postBackendSseStream(body);
-    if (resp.status === 404) {
-      console.warn(`${LOG} /agent/chat/stream 404 — falling back to /multi-agent/stream`);
-      const lastUser = [...(body.messages || [])]
-        .reverse()
-        .find((m) => m.role === "user")?.content;
-      const legacyPayload = {
-        input: (body.input?.trim() || lastUser || "").trim(),
-        agent_id: body.agent_id,
-        messages:
-          body.messages && body.messages.length > 0
-            ? body.messages
-            : lastUser || body.input?.trim()
-              ? [{ role: "user", content: (body.input?.trim() || lastUser || "").trim() }]
-              : [],
-      };
-      resp = await postBackendSseStream(
-        legacyPayload as AgentChatRequestBody,
-        "/multi-agent/stream",
-      );
-    }
+    const resp = await postBackendSseStream(body);
     if (!resp.ok || !resp.body) {
       const errText = await resp.text().catch(() => "Unknown error");
       let detail = (errText || "").trim() || `Backend error: ${resp.status}`;

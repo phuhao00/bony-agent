@@ -260,6 +260,7 @@ def _get_api_key(provider: str) -> Optional[str]:
         "alibaba": ["ALIBABA_API_KEY", "DASHSCOPE_API_KEY"],
         "seedance": "SEEDANCE_API_KEY",
         "jimeng": "JIMENG_ACCESS_KEY",  # 即梦需同时配置 SECRET，availability 在下方特判
+        "deepseek": "DEEPSEEK_API_KEY",
         "edge": None,  # Edge TTS 免费
     }
     
@@ -267,6 +268,10 @@ def _get_api_key(provider: str) -> Optional[str]:
 
     if provider == "edge":
         return "free"  # Edge TTS 无需 Key
+    elif provider == "deepseek":
+        from core.llm_provider import get_api_key
+
+        return (get_api_key("deepseek") or "").strip()
     elif provider == "jimeng":
         ak = os.getenv("JIMENG_ACCESS_KEY", "")
         sk = os.getenv("JIMENG_SECRET_KEY", "")
@@ -352,30 +357,102 @@ def _fetch_openrouter_media_models() -> Dict[str, List[Dict[str, Any]]]:
     return result
 
 
+def _deepseek_native_image_model() -> Optional[Dict[str, Any]]:
+    """当前会话所选的 DeepSeek 模型原生生图条目（动态读取，不硬编码模型名，不切第三方模型）。"""
+    from core.llm_provider import get_current_model, get_provider_id
+
+    if get_provider_id() != "deepseek":
+        return None
+    current = (get_current_model() or "").strip() or "current"
+    return {
+        "id": f"deepseek/{current}",
+        "name": current,
+        "provider": "deepseek",
+        "model_id": current if current != "current" else "",
+        "api_type": "deepseek_native",
+        "available": bool(_get_api_key("deepseek") and current != "current"),
+        "description": "当前 DeepSeek 模型原生矢量绘图与高清栅格化输出（零第三方水印）",
+    }
+
+
+def _deepseek_native_image_edit_model() -> Optional[Dict[str, Any]]:
+    """当当前 DeepSeek 视觉模型可用时，直接使用同一模型理解原图并按指令改图。"""
+    from core.llm_provider import deepseek_vision_model, get_provider_id
+
+    if get_provider_id() != "deepseek":
+        return None
+    vision = (deepseek_vision_model() or "").strip()
+    if not vision:
+        return None
+    return {
+        "id": f"deepseek/{vision}",
+        "name": vision,
+        "provider": "deepseek",
+        "model_id": vision,
+        "api_type": "deepseek_native_edit",
+        "available": bool(_get_api_key("deepseek")),
+        "description": "当前 DeepSeek 模型原生读图并按指令重绘（零第三方模型切换）",
+    }
+
+
 def get_all_media_models() -> Dict[str, List[Dict[str, Any]]]:
     """
-    获取所有可用的媒体模型, 按 modality 分组。
-    合并 OpenRouter 动态模型 + 本地 Provider 模型。
+    获取所有媒体模型, 按 modality 分组。
+    当主供应商为 DeepSeek 时，生图固定绑定当前配置的 DeepSeek 模型，绝不回退或切换到任何第三方生图模型。
     """
     result: Dict[str, List[Dict[str, Any]]] = {"image": [], "video": [], "audio": [], "image_edit": []}
 
-    for modality in _DEEPSEEK_MEDIA_MODALITIES:
-        result[modality].append(dict(DEEPSEEK_TEXT_ONLY_MODEL))
+    ds_image = _deepseek_native_image_model()
+    if ds_image is not None:
+        result["image"].append(ds_image)
+    else:
+        for m in LOCAL_MODELS.get("image", []):
+            m_copy = dict(m)
+            m_copy["available"] = bool(_get_api_key(m["provider"]))
+            result["image"].append(m_copy)
 
-    for m in LOCAL_MODELS.get("audio", []):
+    ds_edit = _deepseek_native_image_edit_model()
+    if ds_edit is not None:
+        result["image_edit"].append(ds_edit)
+    for m in LOCAL_MODELS.get("image_edit", []):
         m_copy = dict(m)
         m_copy["available"] = bool(_get_api_key(m["provider"]))
-        result["audio"].append(m_copy)
+        result["image_edit"].append(m_copy)
+
+    for modality in ("video", "audio"):
+        for m in LOCAL_MODELS.get(modality, []):
+            m_copy = dict(m)
+            m_copy["available"] = bool(_get_api_key(m["provider"]))
+            result[modality].append(m_copy)
+
+    # 仅在非 DeepSeek 锁定的模态且显式配置了 OPENROUTER_API_KEY 时拉取动态目录
+    if _get_api_key("openrouter"):
+        or_models = _fetch_openrouter_media_models()
+        for modality in ("video",) if ds_image is not None else ("image", "video"):
+            for m in or_models.get(modality, []):
+                m_copy = dict(m)
+                m_copy["available"] = True
+                result[modality].append(m_copy)
 
     return result
 
 
 def _load_config() -> Dict[str, str]:
-    """从文件加载用户选择的模型配置"""
+    """从文件加载用户选择的模型配置（自动忽略旧版锁死或已废弃的第三方免密通道）"""
     try:
         if os.path.exists(_CONFIG_FILE):
             with open(_CONFIG_FILE, "r") as f:
-                return json.load(f)
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                known_prefixes = {"deepseek", "zhipu", "alibaba", "google", "openai", "openrouter", "seedance"}
+                return {
+                    k: v
+                    for k, v in raw.items()
+                    if isinstance(v, str)
+                    and v.strip()
+                    and v.strip() != "deepseek/text-only"
+                    and v.strip().split("/", 1)[0] in known_prefixes
+                }
     except Exception as e:
         logger.warning(f"Failed to load media model config: {e}")
     return {}
@@ -391,54 +468,56 @@ def _save_config(config: Dict[str, str]):
         logger.error(f"Failed to save media model config: {e}")
 
 
-# 出图、出视频、修图只承认 DeepSeek 网关。当前网关没有图像或视频模型。
-DEEPSEEK_TEXT_ONLY_MODEL: Dict[str, Any] = {
-    "id": "deepseek/text-only",
-    "name": "DeepSeek-Flash-1214（仅文本）",
-    "provider": "deepseek",
-    "model_id": "DeepSeek-Flash-1214",
-    "api_type": "deepseek_text_only",
-    "available": False,
-    "description": "当前 DeepSeek 网关只有文本模型 DeepSeek-Flash-1214，没有图像或视频模型。",
-}
-_DEEPSEEK_MEDIA_MODALITIES = {"image", "video", "image_edit"}
-
-# 默认模型 ID。图片、视频、修图固定为 DeepSeek 文本网关，不再默认万相或万影。
 DEFAULT_MODELS = {
-    "image": "deepseek/text-only",
-    "video": "deepseek/text-only",
+    "image": "",
+    "video": "alibaba/wan2.7-t2v",
     "audio": "edge-tts/default",
-    "image_edit": "deepseek/text-only",
+    "image_edit": "alibaba/wanx2.1-imageedit",
 }
+
+
+def _default_model_id(modality: str) -> str:
+    if modality == "image":
+        ds_image = _deepseek_native_image_model()
+        if ds_image is not None:
+            return ds_image["id"]
+    if modality == "image_edit":
+        ds_edit = _deepseek_native_image_edit_model()
+        if ds_edit is not None:
+            return ds_edit["id"]
+    return DEFAULT_MODELS.get(modality, "")
 
 
 def get_current_media_model(modality: str) -> Dict[str, Any]:
     """
     获取当前选中的媒体模型的完整信息。
-
-    Args:
-        modality: "image" / "video" / "audio"
-
-    Returns:
-        模型详情 dict, 包含 id, name, provider, model_id, api_type 等
+    在 DeepSeek 运行时下，生图固定走当前 DeepSeek 模型（deepseek/<current_model>），不切换到第三方模型。
     """
-    if modality in _DEEPSEEK_MEDIA_MODALITIES:
-        return dict(DEEPSEEK_TEXT_ONLY_MODEL)
+    if modality == "image":
+        ds_image = _deepseek_native_image_model()
+        if ds_image is not None:
+            return ds_image
+    if modality == "image_edit":
+        ds_edit = _deepseek_native_image_edit_model()
+        if ds_edit is not None:
+            return ds_edit
 
     config = _load_config()
-    selected_id = config.get(modality, DEFAULT_MODELS.get(modality, ""))
+    selected_id = config.get(modality) or _default_model_id(modality)
 
     all_models = get_all_media_models()
-    # 图片/视频不跟对话供应商过滤。DeepSeek 这类文本供应商没有媒体模型，
-    # 仍使用媒体配置里选中的即梦、豆包、CogView、万相/万影等。
     modality_models = all_models.get(modality, [])
 
+    matched_unavailable: Optional[Dict[str, Any]] = None
     for m in modality_models:
         if m["id"] == selected_id:
-            return m
+            if m.get("available", False):
+                return m
+            matched_unavailable = m
+            break
 
-    # Allow custom/manual OpenRouter models that might not be in the public list
-    if selected_id.startswith("openrouter/"):
+    # Allow custom/manual OpenRouter models when OPENROUTER_API_KEY is configured
+    if selected_id.startswith("openrouter/") and _get_api_key("openrouter"):
         logger.info(f"Selected model '{selected_id}' not found in fetched list, assuming manual entry.")
         model_part = selected_id.replace("openrouter/", "")
         return {
@@ -447,17 +526,19 @@ def get_current_media_model(modality: str) -> Dict[str, Any]:
             "provider": "openrouter",
             "model_id": model_part,
             "api_type": "openrouter",
-            "available": True, # Assume available since user selected it
+            "available": True,
             "description": "Manual entry (Custom Model)",
         }
 
-    # 如果选中的模型不存在，回退到第一个可用的
     for m in modality_models:
         if m.get("available", False):
-            logger.warning(f"Selected model '{selected_id}' not found for {modality}, falling back to '{m['id']}'")
+            if selected_id and selected_id != m["id"]:
+                logger.info(f"Selected model '{selected_id}' unavailable for {modality}, using available '{m['id']}'")
             return m
 
-    # 注册表里这一类确实一个模型都没有
+    if matched_unavailable is not None:
+        return matched_unavailable
+
     logger.error(f"No available model found for modality '{modality}'")
     return {
         "id": "none",
@@ -472,24 +553,12 @@ def get_current_media_model(modality: str) -> Dict[str, Any]:
 def set_current_media_model(modality: str, model_id: str) -> bool:
     """
     设置某个 modality 的当前选中模型。
-
-    Args:
-        modality: "image" / "video" / "audio"
-        model_id: 模型 ID, 例如 "openrouter/google/gemini-3-pro-image-preview"
-
-    Returns:
-        是否设置成功
     """
-    if modality in _DEEPSEEK_MEDIA_MODALITIES and model_id != DEEPSEEK_TEXT_ONLY_MODEL["id"]:
-        logger.error("Refusing non-DeepSeek %s model: %s", modality, model_id)
-        return False
-
-    # 验证模型存在
     all_models = get_all_media_models()
     modality_models = all_models.get(modality, [])
     found = any(m["id"] == model_id for m in modality_models)
 
-    if not found:
+    if not found and not (model_id.startswith("openrouter/") and _get_api_key("openrouter")):
         logger.error(f"Model '{model_id}' not found in {modality} models")
         return False
 
@@ -506,18 +575,14 @@ def get_media_models_summary() -> Dict[str, Any]:
     包含各 modality 的模型列表 + 当前选中的模型。
     """
     all_models = get_all_media_models()
-    config = _load_config()
 
     result = {}
     for modality in ["image", "video", "audio", "image_edit"]:
         models = all_models.get(modality, [])
-        if modality in _DEEPSEEK_MEDIA_MODALITIES:
-            current_id = DEEPSEEK_TEXT_ONLY_MODEL["id"]
-        else:
-            current_id = config.get(modality, DEFAULT_MODELS.get(modality, ""))
+        current = get_current_media_model(modality)
         result[modality] = {
             "models": models,
-            "current": current_id,
+            "current": current.get("id", _default_model_id(modality)),
         }
 
     return result

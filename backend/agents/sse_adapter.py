@@ -1,4 +1,4 @@
-"""SSE v2 event helpers for unified LangGraph chat stream."""
+"""SSE helpers for the main-chat Harness turn stream."""
 
 from __future__ import annotations
 
@@ -13,31 +13,16 @@ def format_sse_event(payload: dict[str, Any]) -> str:
 def metadata_event(
     *,
     trace_id: str,
-    graph_id: str,
     provider: str,
     model: str,
-    mode: str,
-    agent_id: str | None = None,
+    capability: str | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "metadata",
         "trace_id": trace_id,
-        "graph_id": graph_id,
         "provider": provider,
         "model": model,
-        "mode": mode,
-        "agent_id": agent_id,
-    }
-
-
-def graph_selected_event(route: Any) -> dict[str, Any]:
-    return {
-        "type": "graph_selected",
-        "graph_id": route.graph_id,
-        "reason": route.reason,
-        "confidence": route.confidence,
-        "agent_id": route.agent_id,
-        "use_publish_pipeline": route.use_publish_pipeline,
+        "capability": capability,
     }
 
 

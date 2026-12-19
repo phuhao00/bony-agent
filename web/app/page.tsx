@@ -1,9 +1,8 @@
 "use client";
 
+import { ChatTrace } from "@/app/components/ChatTrace";
 import ChatCapabilityBar from "@/app/components/ChatCapabilityBar";
 import { ChatEmptyHero } from "@/app/components/ChatEmptyHero";
-import { ChatNewSessionButton } from "@/app/components/ChatNewSessionButton";
-import { TaskRunningIndicator } from "@/components/TaskRunningIndicator";
 import { ChatAttachmentMenu } from "@/components/ChatAttachmentMenu";
 import { MarkdownSummaryPreview } from "@/components/MarkdownSummaryPreview";
 import {
@@ -25,7 +24,7 @@ import {
     stripIncompleteAgentTraceDisplay,
     type ParticipationItem,
 } from "@/lib/agentModelTrace";
-import type { ChatMessage, RecipeResultCard, TraceEntry } from "@/lib/chat-message";
+import type { ChatMessage, RecipeResultCard } from "@/lib/chat-message";
 import { CHAT_CAPABILITIES, filterChatCapabilities, getChatCapability } from "@/lib/chat-capabilities";
 import { toolActivityKey, waitingActivity } from "@/lib/tool-activity";
 import {
@@ -36,6 +35,8 @@ import {
     applyMainChatEvent,
     emptyMainChatStream,
     formatProviderError,
+    isStagedTurnError,
+    StreamTurnError,
     visibleStreamText,
     type MainChatStreamState,
 } from "@/lib/main-chat-stream";
@@ -44,6 +45,7 @@ import {
     Mic,
     MicOff,
     Square,
+    X,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -52,6 +54,7 @@ import {
     useMemo,
     useRef,
     useState,
+    type ReactNode,
     type RefObject,
 } from "react";
 import "react-chat-elements/dist/main.css";
@@ -62,18 +65,13 @@ import MultimodalInput, {
 import ChatModelSelect from "./components/ChatModelSelect";
 import PublishModal from "./components/PublishModal";
 
-type MultiAgentTraceEvent = {
+type ChatStreamEvent = {
   type: string;
-  next_agent?: string;
-  agent_id?: string;
-  guidance?: string;
   content?: string;
   response?: string;
   provider?: string;
   model?: string;
   trace_id?: string;
-  graph_id?: string;
-  completed_agents?: string[];
   detail?: string;
   message?: string;
   permission_id?: string;
@@ -84,47 +82,13 @@ type MultiAgentTraceEvent = {
   tool_input?: Record<string, unknown>;
   title?: string;
   description?: string;
-  assistant?: {
-    display_name?: string;
-    displayName?: string;
-    labs_href?: string;
-    labsHref?: string;
-  } | null;
   task_id?: string;
   status?: string;
   recipe_id?: string;
   recipe_name?: string;
   report?: string;
   error?: string;
-};
-
-type TraceEventRecord = {
-  timestamp: string;
-  type: string;
-  detail?: string;
-  response?: string;
-  content?: string;
-  guidance?: string;
-  next_agent?: string;
-  agent_id?: string;
-  completed_agents?: string[];
-};
-
-type TraceDetail = {
-  id: string;
-  status: string;
-  input: string;
-  created_at: string;
-  updated_at: string;
-  final_response?: string;
-  error?: string | null;
-  metadata?: {
-    mode?: string;
-    provider?: string;
-    model?: string;
-    completed_agents?: string[];
-  };
-  events?: TraceEventRecord[];
+  stage?: string;
 };
 
 const summarizeTraceText = (text?: string, maxLength = 160) => {
@@ -139,7 +103,7 @@ const summarizeTraceText = (text?: string, maxLength = 160) => {
 
 const parseSseChunk = (
   chunk: string,
-  onEvent: (event: MultiAgentTraceEvent) => void,
+  onEvent: (event: ChatStreamEvent) => void,
 ) => {
   const blocks = chunk.split("\n\n");
   const rest = blocks.pop() || "";
@@ -150,7 +114,7 @@ const parseSseChunk = (
       .filter((line) => line.startsWith("data: "))
       .map((line) => line.slice(6));
     if (!dataLines.length) continue;
-    let parsed: MultiAgentTraceEvent;
+    let parsed: ChatStreamEvent;
     try {
       parsed = JSON.parse(dataLines.join("\n"));
     } catch {
@@ -203,10 +167,15 @@ const MediaRenderer = ({ content }: { content: string }) => {
     return null;
   };
 
+  const isImageAsset = (p: string) =>
+    /\.(jpg|jpeg|png|gif|webp)(?:[?#].*)?$/i.test(p.trim());
+  const isVideoAsset = (p: string) =>
+    /\.(mp4|webm|mov|avi)(?:[?#].*)?$/i.test(p.trim());
+
   const normalizeMarkdownVideoUrl = (raw: string): string | null => {
     const inner = raw.trim().replace(/^<|>$/g, "");
     if (!inner || inner === "/") return null;
-    if (inner.startsWith("/api/media/")) return inner;
+    if (inner.startsWith("/api/media/") && isVideoAsset(inner)) return inner;
     if (inner.includes("storage/outputs/") || inner.includes("storage\\outputs\\")) {
       const fn =
         inner.split(/storage[/\\]outputs[/\\]/i)[1]?.split(/[\s)"'\]]/)[0] || "";
@@ -241,8 +210,12 @@ const MediaRenderer = ({ content }: { content: string }) => {
     for (const m of html.matchAll(reMarkdownMedia))
       add(normalizeMarkdownImageUrl(m[1]));
     for (const m of html.matchAll(reHttpImage)) add(m[0]);
-    for (const m of html.matchAll(reBackendMedia)) add(`/api/media/${m[1]}`);
-    for (const m of html.matchAll(reBackendMediaPath)) add(`/api/media/${m[1].replace(/\\/g, "/")}`);
+    for (const m of html.matchAll(reBackendMedia)) {
+      if (isImageAsset(m[1])) add(`/api/media/${m[1]}`);
+    }
+    for (const m of html.matchAll(reBackendMediaPath)) {
+      if (isImageAsset(m[1])) add(`/api/media/${m[1].replace(/\\/g, "/")}`);
+    }
 
     return list;
   };
@@ -268,8 +241,12 @@ const MediaRenderer = ({ content }: { content: string }) => {
     for (const m of html.matchAll(reMarkdownMedia))
       add(normalizeMarkdownVideoUrl(m[1]));
     for (const m of html.matchAll(reHttpVideo)) add(m[0]);
-    for (const m of html.matchAll(reBackendMedia)) add(`/api/media/${m[1]}`);
-    for (const m of html.matchAll(reBackendMediaPath)) add(`/api/media/${m[1].replace(/\\/g, "/")}`);
+    for (const m of html.matchAll(reBackendMedia)) {
+      if (isVideoAsset(m[1])) add(`/api/media/${m[1]}`);
+    }
+    for (const m of html.matchAll(reBackendMediaPath)) {
+      if (isVideoAsset(m[1])) add(`/api/media/${m[1].replace(/\\/g, "/")}`);
+    }
 
     /** 工具结果常见「CDN mp4 + 本地下载」两条可同时被正则抓到，basename 不同会漏过去重——有 /api/media 时去掉云厂商冗余外链。 */
     const dropRemoteCdnIfLocalMp4 = (urls: readonly string[]): string[] => {
@@ -308,11 +285,7 @@ const MediaRenderer = ({ content }: { content: string }) => {
 
     return (
       <div className="mt-2 flex flex-col gap-5">
-        {textOnly ? (
-          <div className="rounded-2xl border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-4 py-3 sm:px-5">
-            <MarkdownSummaryPreview markdown={textOnly} />
-          </div>
-        ) : null}
+        {textOnly && <MarkdownSummaryPreview markdown={textOnly} />}
         {images.map((url, i) => (
           <div
             key={`img-${i}`}
@@ -425,7 +398,7 @@ type ChatInputToolbarProps = {
   chatPermOpen: boolean;
   onChatPermOpenChange: (open: boolean) => void;
   chatPermRef: RefObject<HTMLDivElement | null>;
-  /** 贴底输入条：权限菜单向上展开，避免挨近视口底边被裁切 */
+  capabilities: ReactNode;
   moodPreferMenuAbove?: boolean;
   chatVoiceOn: boolean;
   onVoiceToggle: () => void;
@@ -445,6 +418,7 @@ function ChatInputToolbar({
   chatPermOpen,
   onChatPermOpenChange,
   chatPermRef,
+  capabilities,
   moodPreferMenuAbove = false,
   chatVoiceOn,
   onVoiceToggle,
@@ -457,8 +431,8 @@ function ChatInputToolbar({
   t,
 }: ChatInputToolbarProps) {
   return (
-    <div className="flex items-center justify-between gap-2 border-t border-[color:var(--separator-subtle)] px-3 py-2 sm:gap-3 sm:px-4">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="chat-toolbar flex items-center gap-1.5 p-2 pt-1 select-none">
+      <div className="flex shrink-0 items-center gap-1.5">
         <ChatAttachmentMenu multimodalRef={multimodalRef} />
         <MoodPermissionDropdown
           value={moodPermission}
@@ -471,10 +445,11 @@ function ChatInputToolbar({
           menuVariant="onTheme"
           iconOnlyTrigger
           preferMenuAbove={moodPreferMenuAbove}
-          triggerClassName="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[color:var(--separator-subtle)] bg-[var(--chrome-rail-bg)] px-2.5 text-[color:var(--foreground)] shadow-sm transition-colors hover:bg-[var(--nav-active-fill)]"
+          triggerClassName="chat-control"
         />
-        <ChatModelSelect />
+        {capabilities}
       </div>
+      <ChatModelSelect />
       <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
@@ -482,11 +457,7 @@ function ChatInputToolbar({
           aria-label={t("chat.voiceInputAria")}
           aria-pressed={chatVoiceOn}
           onClick={onVoiceToggle}
-          className={`flex h-9 w-9 items-center justify-center rounded-full transition hover:opacity-90 active:scale-[0.97] ${
-            chatVoiceOn
-              ? "bg-[color:var(--accent)] text-white shadow-sm"
-              : "bg-transparent text-[color:var(--foreground)] hover:bg-[var(--nav-active-fill)]"
-          }`}
+          className="chat-control"
         >
           {chatVoiceOn ? (
             <MicOff className="h-[1.125rem] w-[1.125rem]" strokeWidth={2} />
@@ -500,7 +471,7 @@ function ChatInputToolbar({
             aria-label={t("chat.stopGenerating")}
             title={t("chat.stopGenerating")}
             onClick={onStop}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--accent)] text-white shadow-sm transition hover:opacity-90 active:scale-[0.97]"
+            className="chat-send"
           >
             <Square className="h-3.5 w-3.5 fill-current" strokeWidth={0} />
           </button>
@@ -511,9 +482,9 @@ function ChatInputToolbar({
             title={submitAriaLabel}
             onClick={onSubmit}
             disabled={isLoading || !canSubmit}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--accent)] text-white shadow-sm transition hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35"
+            className="chat-send"
           >
-            <ArrowUp className="h-4 w-4" strokeWidth={2.25} />
+            <ArrowUp className="size-5" strokeWidth={2.25} />
           </button>
         )}
       </div>
@@ -593,15 +564,11 @@ export default function Chat() {
     setIsLoading,
     abortRef,
     stopGeneration,
-    clearSession,
     sessionEpoch,
+    ensureThreadId,
   } = useChatSession();
   const [currentModel, setCurrentModel] = useState<string>("");
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
-  const [activeTraceId, setActiveTraceId] = useState<string | null>(null);
-  const [activeTrace, setActiveTrace] = useState<TraceDetail | null>(null);
-  const [traceLoading, setTraceLoading] = useState(false);
-  const [traceError, setTraceError] = useState<string>("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const multimodalRef = useRef<MultimodalInputHandle>(null);
@@ -619,46 +586,8 @@ export default function Chat() {
 
   useEffect(() => {
     if (sessionEpoch === 0) return;
-    setActiveTraceId(null);
-    setActiveTrace(null);
-    setTraceError("");
-    setTraceLoading(false);
     setAttachedFiles([]);
   }, [sessionEpoch]);
-
-  const openTrace = async (traceId: string) => {
-    setActiveTraceId(traceId);
-    setActiveTrace(null);
-    setTraceError("");
-    setTraceLoading(true);
-    try {
-      const response = await fetch(
-        `/api/multi-agent/traces/${encodeURIComponent(traceId)}`,
-      );
-      const data = await response
-        .json()
-        .catch(() => ({ error: "Trace response is not valid JSON" }));
-      if (!response.ok) {
-        throw new Error(
-          data.detail || data.error || `Failed to load trace ${traceId}`,
-        );
-      }
-      setActiveTrace(data as TraceDetail);
-    } catch (error: unknown) {
-      setTraceError(
-        error instanceof Error ? error.message : "Failed to load trace",
-      );
-    } finally {
-      setTraceLoading(false);
-    }
-  };
-
-  const closeTrace = () => {
-    setActiveTraceId(null);
-    setActiveTrace(null);
-    setTraceError("");
-    setTraceLoading(false);
-  };
 
   const updateAssistantMessage = (
     assistantId: string,
@@ -674,7 +603,7 @@ export default function Chat() {
     });
   };
 
-  const appendRecipeCard = (assistantId: string, event: MultiAgentTraceEvent) => {
+  const appendRecipeCard = (assistantId: string, event: ChatStreamEvent) => {
     const recipeName = event.recipe_name || event.recipe_id || "工作流";
     const card: RecipeResultCard = {
       assistantName: recipeName,
@@ -864,19 +793,21 @@ export default function Chat() {
       }
       chatRecRef.current = null;
     };
-  }, [chatVoiceOn, t]);
+  }, [chatVoiceOn, setInput, t]);
 
+  /** Run one turn. `turn` is this turn's user message as the model should read it. */
   const processChat = async (
-    history: ChatMessage[],
+    turn: ChatMessage,
     workspaceContext?: WorkspaceContextPayload,
   ) => {
     setIsLoading(true);
+    const threadId = ensureThreadId();
     const waiting = waitingActivity(capabilityId);
     const waitingName = waiting.withName
       ? t(getChatCapability(capabilityId)?.labelKey || "chat.companionFallbackName")
       : "";
     setLiveActivity(waiting.withName ? t(waiting.key, { name: waitingName }) : t(waiting.key));
-    verboseLog("processChat start", history.length, "messages");
+    verboseLog("processChat start", threadId);
     const assistantId = `assistant-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     const modelTagFor = (name?: string) =>
       t("chat.modelTagBracket", { tag: name || currentModel || "LLM" });
@@ -922,13 +853,14 @@ export default function Chat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           buildMainChatStreamPayload({
-            messages: history.map((m) => ({ role: m.role, content: m.content })),
+            text: turn.content,
+            threadId,
             preferences: {
               ...chatPreferences,
               companionMode: companionOn,
             },
             workspaceContext,
-            agentId: getChatCapability(capabilityId)?.agentId,
+            capability: getChatCapability(capabilityId)?.id,
           }),
         ),
         signal: controller.signal,
@@ -982,14 +914,17 @@ export default function Chat() {
           }
 
           if (event.type === "error") {
-            const formatted = formatProviderError(
-              streamState.error || String(event.detail || event.message || event.error || ""),
-              streamState.provider,
-              streamState.modelName,
-              errorLabels,
-            );
+            const staged = isStagedTurnError(event as unknown as Record<string, unknown>);
+            const formatted = staged
+              ? streamState.error
+              : formatProviderError(
+                  streamState.error || String(event.detail || event.message || event.error || ""),
+                  streamState.provider,
+                  streamState.modelName,
+                  errorLabels,
+                );
             streamState = { ...streamState, error: formatted };
-            pendingStreamError = new Error(formatted);
+            pendingStreamError = new StreamTurnError(formatted, staged);
           }
 
           paintStream();
@@ -999,18 +934,16 @@ export default function Chat() {
 
       const modelName = streamState.modelName;
       const traceId = streamState.traceId;
-      const traceBadge = traceId ? t("chat.traceLine", { id: traceId }) : "";
       const displayContent =
         visibleStreamText(streamState, t("chat.noResponse")) || t("chat.noResponse");
 
       updateAssistantMessage(assistantId, (message) => ({
         ...message,
-        content: displayContent + traceBadge,
+        content: displayContent,
         liveTools: streamState.tools,
         trace: streamState.trace,
         modelTag: modelTagFor(modelName),
         traceId,
-        completedAgents: [],
         participation: undefined,
       }));
       // ── task completed successfully ───────────────────────────────────────────────
@@ -1018,8 +951,7 @@ export default function Chat() {
       notify(t("chat.notifyDone"), t("chat.notifyDoneBody"));
       verboseLog("processChat succeeded");
       // auto-save draft ───────────────────────────────────────────────────────
-      const lastUser = history.filter((m) => m.role === "user").pop();
-      if (lastUser) saveDraft(lastUser.role, lastUser.content);
+      saveDraft(turn.role, turn.content);
     } catch (error: unknown) {
       // User-initiated stop — keep whatever was already streamed, no error UI.
       if (error instanceof DOMException && error.name === "AbortError") {
@@ -1044,12 +976,15 @@ export default function Chat() {
           if (index !== -1) {
             const raw =
               error instanceof Error ? error.message : t("chat.connectionLost");
-            const formatted = formatProviderError(
-              raw,
-              streamState.provider,
-              streamState.modelName,
-              errorLabels,
-            );
+            const formatted =
+              error instanceof StreamTurnError && error.preformatted
+                ? raw
+                : formatProviderError(
+                    raw,
+                    streamState.provider,
+                    streamState.modelName,
+                    errorLabels,
+                  );
             const shown = t("chat.genericError", { msg: formatted });
             const previous = updated[index].content || "";
             const keepMedia = /A2UI_MEDIA:|\/api\/media\/|https?:\/\//.test(previous);
@@ -1077,11 +1012,11 @@ export default function Chat() {
     if ((!input.trim() && attachedFiles.length === 0) || isLoading) return;
     playSound("send");
 
-    // ── 图片附件 + Direct + 生成类意图 → 上传参考图再走 /api/chat（带工具）
+    // ── 图片附件 + 生成类意图 → 上传参考图，URL 随本轮输入进入同一 Harness 会话
     // ─────────────────────────────────────────────────────────────────────────
     if (
       attachedFiles.length > 0 &&
-      shouldUseAttachmentToolPath(input, attachedFiles, t("chat.hintMultiAgent"))
+      shouldUseAttachmentToolPath(input, attachedFiles, t("chat.hintImageToVideo"))
     ) {
       const filesSnap = [...attachedFiles];
       const userSnippet = input.trim();
@@ -1113,11 +1048,10 @@ export default function Chat() {
         setAttachedFiles([]);
         setInput("");
         if (inputRef.current) inputRef.current.style.height = "auto";
-        const historyForTools = [...messages, userForModel];
         setMessages(newHistoryUi);
 
         await processChat(
-          historyForTools,
+          userForModel,
           buildMainChatWorkspaceContext({
             sourceMessageId: uid,
             mediaAttachments: urls.map((url, index) => ({
@@ -1332,11 +1266,10 @@ export default function Chat() {
       role: "user",
       content: input,
     };
-    const newHistory = [...messages, userMsg];
-    setMessages(newHistory);
+    setMessages([...messages, userMsg]);
     setInput("");
     if (inputRef.current) inputRef.current.style.height = "auto";
-    await processChat(newHistory);
+    await processChat(userMsg);
   };
 
   const focusComposer = useCallback((nextValue?: string) => {
@@ -1364,11 +1297,6 @@ export default function Chat() {
 
   const toggleChatVoice = () => setChatVoiceOn((v) => !v);
 
-  const applyHeroPrompt = useCallback((text: string) => {
-    setInput(text);
-    focusComposer(text);
-  }, [focusComposer, setInput]);
-
   const [pickerOpen, setPickerOpen] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
@@ -1377,6 +1305,7 @@ export default function Chat() {
   const slashOpen = slashIntent && !slashDismissed;
   const menuOpen = pickerOpen || slashOpen;
   const menuItems = filterChatCapabilities(slashOpen ? slashQuery : "", (key) => t(key));
+  const highlightedItem = menuItems[Math.min(highlightIndex, menuItems.length - 1)];
 
   useEffect(() => {
     if (!slashIntent) setSlashDismissed(false);
@@ -1413,6 +1342,7 @@ export default function Chat() {
   }, [focusComposer]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (menuOpen) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -1428,15 +1358,13 @@ export default function Chat() {
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        setPickerOpen(false);
-        setSlashDismissed(true);
+        dismissMenu();
         return;
       }
       if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
-        const item = menuItems[Math.min(highlightIndex, Math.max(menuItems.length - 1, 0))];
-        if (item) pickCapability(item.id, slashOpen || !input.trim() || input.trimStart().startsWith("/"));
-        else setPickerOpen(false);
+        if (highlightedItem) pickCapability(highlightedItem.id, slashIntent || !input.trim());
+        else dismissMenu();
         return;
       }
     }
@@ -1454,21 +1382,29 @@ export default function Chat() {
 
   const fillOnPick = slashOpen || !input.trim();
   const companionLabel = companionName || t("chat.companionFallbackName");
+  const empty = messages.length === 0;
+  const activeCapability = getChatCapability(capabilityId);
+  const dismissMenu = useCallback(() => {
+    setPickerOpen(false);
+    setSlashDismissed(slashIntent);
+  }, [slashIntent]);
   const capabilityBar = (
     <ChatCapabilityBar
       activeId={capabilityId}
       companionOn={companionOn}
-      companionName={companionName}
+      companionName={companionLabel}
+      empty={empty}
       menuOpen={menuOpen}
-      slashQuery={slashOpen ? slashQuery : ""}
+      items={menuItems}
       highlightIndex={highlightIndex}
       busy={isLoading}
       fillOnPick={fillOnPick}
       t={t}
       onPick={pickCapability}
-      onClear={clearCapability}
+      onDismiss={dismissMenu}
       onToggleCompanion={() => setCompanionOn((on) => !on)}
       onOpenMenu={() => {
+        if (menuOpen) return dismissMenu();
         setSlashDismissed(false);
         setPickerOpen(true);
         setHighlightIndex(0);
@@ -1478,400 +1414,161 @@ export default function Chat() {
     />
   );
 
-  const chatInputPlaceholder = t("chat.inputPlaceholder");
+  const composer = (
+    <div className="chat-column">
+      {chatVoiceTip && (
+        <p role="status" className="mb-2 rounded-xl bg-[var(--status-warning-bg)] px-3 py-2 text-sm text-[color:var(--status-warning-text)]">
+          {chatVoiceTip}
+        </p>
+      )}
+      <div
+        className="chat-composer card-surface relative"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) {
+            if (menuOpen) dismissMenu();
+            else if (chatPermOpen) setChatPermOpen(false);
+            else return;
+            focusComposer();
+          }
+        }}
+        onBlur={(event) => {
+          if (menuOpen && !event.currentTarget.contains(event.relatedTarget)) dismissMenu();
+        }}
+      >
+        {(activeCapability || companionOn) && (
+          <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-[13px]">
+            {activeCapability && (
+              <button type="button" onClick={clearCapability} title={t("chat.capabilityClear")}
+                aria-label={t("chat.capabilityClear") + " · " + t(activeCapability.labelKey)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--chat-tint)] px-2.5 py-1.5 hover:bg-[var(--nav-active-fill)]">
+                {t(activeCapability.labelKey)} <X className="size-3.5" aria-hidden />
+              </button>
+            )}
+            {companionOn && (
+              <span className="truncate px-1 text-[color:var(--chat-muted)]">{t("chat.companionThread", { name: companionLabel })}</span>
+            )}
+          </div>
+        )}
+        <MultimodalInput
+          ref={multimodalRef}
+          inputRef={inputRef}
+          rows={empty ? 2 : 1}
+          suggestionListId={menuOpen && highlightedItem ? "chat-capability-options" : undefined}
+          activeSuggestionId={menuOpen && highlightedItem ? `chat-option-${highlightedItem.id}` : undefined}
+          value={input}
+          onChange={setInput}
+          onKeyDown={handleKeyDown}
+          files={attachedFiles}
+          onFilesChange={setAttachedFiles}
+          placeholder={isLoading ? t("chat.inputLocked") : empty ? t("chat.inputPlaceholder") : continuePlaceholder}
+          disabled={isLoading}
+        />
+        <ChatInputToolbar
+          capabilities={capabilityBar}
+          multimodalRef={multimodalRef}
+          moodPermission={moodPermission}
+          onMoodPick={(next) => void handleMainMoodPick(next)}
+          chatPermOpen={chatPermOpen}
+          onChatPermOpenChange={setChatPermOpen}
+          chatPermRef={chatPermRef}
+          moodPreferMenuAbove={!empty}
+          chatVoiceOn={chatVoiceOn}
+          onVoiceToggle={toggleChatVoice}
+          isLoading={isLoading}
+          canSubmit={!!input.trim() || attachedFiles.length > 0}
+          onSubmit={() => handleSubmit()}
+          onStop={stopGeneration}
+          submitAriaLabel={t("chat.send")}
+          idPrefix={empty ? "hero" : "footer"}
+          t={t}
+        />
+      </div>
+    </div>
+  );
 
   return (
-    <div className="relative flex min-h-0 w-full flex-1 flex-col bg-transparent font-sans text-[color:var(--foreground)]">
-      {/* ── Slim top bar ───────────────────────────────────────────────── */}
-      <header className="chrome-bar z-10 flex h-[58px] flex-shrink-0 items-center justify-end px-5">
-        <div className="mr-3">
-          <TaskRunningIndicator />
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {messages.length > 0 ? (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[color:var(--separator-subtle)] bg-[var(--shell-bg)]/95 px-5 py-2.5 backdrop-blur-sm">
-          <span className="truncate text-xs font-medium text-[color:var(--label-secondary)]">
-            {t("chat.sessionActive")}
-          </span>
-          <ChatNewSessionButton
-            onClick={clearSession}
-            label={t("chat.newChat")}
-            hint={t("chat.newChatHint")}
-            disabled={isLoading}
-          />
-        </div>
-      ) : null}
-      {/* ── Main Content ───────────────────────────────────────────────── */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth">
-          {messages.length === 0 ? (
-            <ChatEmptyHero
-              t={t}
-              input={input}
-              setInput={setInput}
-              inputRef={inputRef}
-              multimodalRef={multimodalRef}
-              attachedFiles={attachedFiles}
-              onFilesChange={setAttachedFiles}
-              placeholder={isLoading ? t("chat.inputLocked") : chatInputPlaceholder}
-              onKeyDown={handleKeyDown}
-              chatVoiceOn={chatVoiceOn}
-              onVoiceToggle={toggleChatVoice}
-              isLoading={isLoading}
-              canSubmit={!!input.trim() || attachedFiles.length > 0}
-              onSubmit={() => handleSubmit()}
-              onStop={stopGeneration}
-              onApplyPrompt={(_text, id) => {
-                if (id) pickCapability(id, true);
-                else applyHeroPrompt(_text);
-              }}
-              composerTop={capabilityBar}
-              companionNote={
-                companionOn
-                  ? t("chat.companionThread", { name: companionLabel })
-                  : null
-              }
-              quickStarts={CHAT_CAPABILITIES.filter((item) => item.featured).map((item) => ({
-                id: item.id,
-                label: t(item.promptKey),
-              }))}
-              chatVoiceTip={chatVoiceTip}
-              moodPermission={moodPermission}
-              onMoodPick={(next) => void handleMainMoodPick(next)}
-              chatPermOpen={chatPermOpen}
-              onChatPermOpenChange={setChatPermOpen}
-              chatPermRef={chatPermRef}
-            />
-          ) : (
-        <div className="mx-auto w-full max-w-5xl px-5 py-8 lg:px-8">
-          {/* ── Messages ─────────────────────────────────────────────── */}
-            <div className="space-y-6 pb-4">
-              {companionOn ? (
-                <p className="text-[13px] font-medium text-[color:var(--foreground)]">
-                  {t("chat.companionThread", { name: companionLabel })}
-                </p>
-              ) : null}
-              {messages.map((m) => {
-                const showWaiting =
-                  isLoading &&
-                  Boolean(liveActivity) &&
-                  m.role === "assistant" &&
-                  m.id === messages[messages.length - 1]?.id &&
-                  !assistantHasProgress(m);
-                if (showWaiting) {
-                  return (
-                    <p
-                      key={m.id}
-                      role="status"
-                      className="px-1 py-1 text-[13px] font-medium text-[color:var(--foreground)]"
-                    >
-                      {liveActivity}
-                    </p>
-                  );
-                }
+    <div className="chat-page page-canvas flex min-w-0 flex-1 flex-col">
+      <section className="min-h-0 flex-1 overflow-y-auto" aria-label={t("chat.sessionActive")}>
+        {empty ? (
+          <ChatEmptyHero
+            t={t}
+            quickStarts={CHAT_CAPABILITIES.filter((item) => item.featured)}
+            onPick={(id) => pickCapability(id, true)}
+          >
+            {composer}
+          </ChatEmptyHero>
+        ) : (
+          <div className="chat-column space-y-5 pt-5 sm:space-y-7 sm:pt-8">
+            {messages.map((m) => {
+              const showWaiting =
+                isLoading &&
+                Boolean(liveActivity) &&
+                m.role === "assistant" &&
+                m.id === messages[messages.length - 1]?.id &&
+                !assistantHasProgress(m);
+              if (showWaiting) {
                 return (
-                <div
-                  key={m.id}
-                  className={`flex w-full animate-in fade-in slide-in-from-bottom-2 duration-300 ${
-                    m.role === "user" ? "justify-end" : "justify-start"
-                  }`}
-                >
-                  <div
-                    className={`rounded-2xl px-5 py-3.5 ${
-                      m.role === "user"
-                        ? "max-w-[85%] rounded-br-sm bg-[color:var(--accent)] font-medium text-white shadow-sm sm:max-w-[68%]"
-                        : "w-full max-w-none rounded-2xl rounded-bl-sm card-surface text-[color:var(--foreground)] sm:px-6 sm:py-5"
-                    }`}
+                  <p
+                    key={m.id}
+                    role="status"
+                    className="py-1 text-[15px] text-[color:var(--chat-muted)]"
                   >
-                    {m.role === "user" ? (
-                      <p className="text-sm leading-relaxed">{m.content}</p>
-                    ) : (
-                      <>
-                        {m.modelTag && (
-                          <div className="mb-2 flex items-center justify-between gap-2 border-b border-[color:var(--separator-subtle)] pb-2">
-                            <span className="rounded-full bg-[var(--chrome-rail-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[color:var(--label-secondary)] ring-1 ring-[color:var(--separator-subtle)]">
-                              {m.modelTag}
-                            </span>
-                            {m.traceId && (
-                              <button
-                                type="button"
-                                onClick={() => openTrace(m.traceId!)}
-                                className="rounded-full border border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[var(--nav-active-fill)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-[color:var(--accent)] transition-colors hover:opacity-90"
-                              >
-                                View Trace
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        <div className="text-[14px] leading-7">
-                          {m.liveTools && m.liveTools.length > 0 && (
-                            <div className="mb-3 flex flex-wrap gap-2">
-                              {m.liveTools.map((tool) => {
-                                const activityKey = toolActivityKey(
-                                  tool.name,
-                                  tool.phase === "result" ? "result" : "call",
-                                  m.content,
-                                );
-                                const failed = activityKey.endsWith("Failed");
-                                return (
-                                <span
-                                  key={`${m.id}-${tool.id}-${tool.phase}-${failed ? "failed" : "ok"}`}
-                                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-                                    failed
-                                      ? "border-[color:color-mix(in_srgb,var(--foreground)_28%,transparent)] bg-[var(--page-canvas)] text-[color:var(--label-secondary)]"
-                                      : "border-[color:var(--separator-subtle)] bg-[var(--page-canvas)] text-[color:var(--foreground)]"
-                                  }`}
-                                >
-                                  {t(activityKey)}
-                                </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                          {Array.isArray(m.trace) && m.trace.length > 0 && (
-                            <details className="mb-4 rounded-2xl border border-[color:var(--separator-subtle)] bg-[color:color-mix(in_srgb,var(--foreground)_2%,transparent)] px-3 py-2">
-                              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--label-secondary)] hover:text-[color:var(--foreground)] [&::-webkit-details-marker]:hidden">
-                                <span>
-                                  Trace · {m.trace.length} steps
-                                </span>
-                                <span className="rounded-full bg-[var(--card-bg)] px-2 py-0.5 text-[10px] normal-case tracking-normal ring-1 ring-[color:var(--separator-subtle)]">
-                                  Debug
-                                </span>
-                              </summary>
-                              <div className="mt-3 grid gap-2">
-                                {m.trace.map(
-                                  (event: TraceEntry, index: number) => (
-                                    <div
-                                      key={`${m.id}-trace-${index}`}
-                                      className="rounded-xl border border-[color:var(--separator-subtle)] bg-[var(--card-bg)] px-3 py-2"
-                                    >
-                                      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--label-secondary)]">
-                                        {event.title}
-                                      </div>
-                                      {event.detail ? (
-                                        <div className="mt-1 text-xs leading-5 text-[color:var(--foreground)]">
-                                          {event.detail}
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  ),
-                                )}
-                              </div>
-                            </details>
-                          )}
-                          <MediaRenderer content={m.content} />
-                          <RecipeResultCards cards={m.recipeCards} />
-                          {m.participation && m.participation.length > 0 ? (
-                            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[color:var(--separator-subtle)] pt-3 text-[11px] leading-5 text-[color:var(--label-secondary)]">
-                              {m.participation.map((row, i) => (
-                                <span key={`${m.id}-part-${i}`} className="inline-flex min-w-0 items-center gap-1.5">
-                                  <span className="font-semibold text-[color:var(--foreground)]">
-                                    {row.title}
-                                  </span>
-                                  <span className="truncate">
-                                    {row.detail}
-                                  </span>
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
+                    {liveActivity}
+                  </p>
                 );
-              })}
-              <div ref={messagesEndRef} />
-            </div>
-        </div>
-          )}
-        </main>
-
-      {/* ── Floating Input (when messages exist) ───────────────────────── */}
-      {messages.length > 0 && (
-        <footer className="z-20 flex-shrink-0 border-t border-[color:var(--separator-subtle)] bg-[var(--shell-bg)] pb-5 pt-6 px-5">
-          <div className="mx-auto w-full max-w-5xl lg:px-8">
-            {chatVoiceTip ? (
-              <div className="mb-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-800 dark:text-amber-200">
-                {chatVoiceTip}
-              </div>
-            ) : null}
-            <div className="card-surface overflow-visible rounded-[18px] shadow-[0_6px_32px_-8px_rgba(0,0,0,0.07)] ring-1 ring-[color:color-mix(in_srgb,var(--foreground)_08%,transparent)] transition-[box-shadow,ring-color] focus-within:shadow-[0_12px_44px_-10px_rgba(0,0,0,0.1)] focus-within:ring-2 focus-within:ring-[color:rgba(255,149,0,0.28)] dark:shadow-[0_10px_40px_-12px_rgba(0,0,0,0.5)]">
-              {capabilityBar}
-              <MultimodalInput
-                ref={multimodalRef}
-                inputRef={inputRef}
-                rows={1}
-                value={input}
-                onChange={setInput}
-                onKeyDown={handleKeyDown}
-                files={attachedFiles}
-                onFilesChange={setAttachedFiles}
-                placeholder={isLoading ? t("chat.inputLocked") : continuePlaceholder}
-                disabled={isLoading}
-              />
-              <ChatInputToolbar
-                multimodalRef={multimodalRef}
-                moodPermission={moodPermission}
-                onMoodPick={(next) => void handleMainMoodPick(next)}
-                chatPermOpen={chatPermOpen}
-                onChatPermOpenChange={setChatPermOpen}
-                chatPermRef={chatPermRef}
-                moodPreferMenuAbove
-                chatVoiceOn={chatVoiceOn}
-                onVoiceToggle={toggleChatVoice}
-                isLoading={isLoading}
-                canSubmit={!!input.trim() || attachedFiles.length > 0}
-                onSubmit={() => handleSubmit()}
-                onStop={stopGeneration}
-                submitAriaLabel={t("chat.send")}
-                idPrefix="footer"
-                t={t}
-              />
-            </div>
-            <p className="mt-3 text-center text-[11px] font-medium text-[color:var(--label-secondary)]">
-              {t("chat.footerTagline")}
-            </p>
-          </div>
-        </footer>
-      )}
-        </div>
-      </div>
-
-      {activeTraceId && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/35 px-4 py-6 backdrop-blur-sm sm:items-center">
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-2xl shadow-slate-900/20">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-amber-50 via-white to-slate-50 px-5 py-4">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-600">
-                  Trace
-                </div>
-                <div className="mt-1 font-mono text-xs text-slate-500">
-                  {activeTraceId}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeTrace}
-                className="rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="max-h-[calc(85vh-76px)] overflow-y-auto px-5 py-4">
-              {traceLoading ? (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-                  {t("chat.traceLoading")}
-                </div>
-              ) : traceError ? (
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm text-rose-700">
-                  {traceError}
-                </div>
-              ) : activeTrace ? (
-                <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                        Status
-                      </div>
-                      <div className="mt-2 text-sm font-semibold text-slate-800">
-                        {activeTrace.status}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                        Model
-                      </div>
-                      <div className="mt-2 text-sm font-semibold text-slate-800">
-                        {activeTrace.metadata?.model ||
-                          activeTrace.metadata?.provider ||
-                          "Unknown"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                        Mode
-                      </div>
-                      <div className="mt-2 text-sm font-semibold text-slate-800">
-                        {activeTrace.metadata?.mode || "stream"}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                        Events
-                      </div>
-                      <div className="mt-2 text-sm font-semibold text-slate-800">
-                        {activeTrace.events?.length || 0}
-                      </div>
-                    </div>
+              }
+              if (m.role === "user") {
+                return (
+                  <div key={m.id} className="flex justify-end">
+                    <p className="max-w-[90%] rounded-2xl rounded-br-md bg-[color:var(--chat-tint)] px-4 py-2.5 text-base leading-7 whitespace-pre-wrap [overflow-wrap:anywhere] sm:max-w-[80%]">
+                      {m.content}
+                    </p>
                   </div>
-
-                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                      User Input
-                    </div>
-                    <div className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                      {activeTrace.input}
-                    </div>
-                  </div>
-
-                  {activeTrace.final_response && (
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-4">
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-600">
-                        Final Response Snapshot
-                      </div>
-                      <div className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                        {summarizeTraceText(activeTrace.final_response, 800)}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-                    <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                      Event Timeline
-                    </div>
-                    <div className="space-y-2">
-                      {(activeTrace.events || []).map((event, index) => {
-                        const eventSummary =
-                          event.detail ||
-                          event.guidance ||
-                          event.content ||
-                          event.response ||
-                          "";
-
+                );
+              }
+              // Earlier sessions appended the trace badge to the answer itself.
+              const badge = m.traceId ? t("chat.traceLine", { id: m.traceId }) : "";
+              const answer = badge && m.content.endsWith(badge) ? m.content.slice(0, -badge.length) : m.content;
+              return (
+                <div key={m.id} className="chat-answer">
+                  {m.liveTools && m.liveTools.length > 0 && (
+                    <div role="status" className="mb-2 flex flex-wrap gap-2">
+                      {m.liveTools.map((tool) => {
+                        const activityKey = toolActivityKey(
+                          tool.name,
+                          tool.phase === "result" ? "result" : "call",
+                          tool.preview || m.content,
+                        );
+                        const failed = tool.ok === false || activityKey.endsWith("Failed");
                         return (
-                          <div
-                            key={`${activeTrace.id}-event-${index}`}
-                            className="rounded-xl border border-slate-200 bg-white px-4 py-3"
+                          <span
+                            key={`${m.id}-${tool.id}-${tool.phase}-${failed ? "failed" : "ok"}`}
+                            className={`rounded-lg px-2.5 py-1 text-[13px] font-medium select-none ${
+                              failed
+                                ? "bg-[var(--status-danger-bg)] text-[color:var(--status-danger-text)]"
+                                : "bg-[var(--nav-active-fill)] text-[color:var(--foreground)]"
+                            }`}
                           >
-                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                                {event.type}
-                              </div>
-                              <div className="font-mono text-[11px] text-slate-400">
-                                {event.timestamp}
-                              </div>
-                            </div>
-                            {eventSummary ? (
-                              <div className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                                {summarizeTraceText(eventSummary, 400)}
-                              </div>
-                            ) : null}
-                          </div>
+                            {t(activityKey)}
+                          </span>
                         );
                       })}
                     </div>
-                  </div>
+                  )}
+                  <MediaRenderer content={answer} />
+                  <RecipeResultCards cards={m.recipeCards} />
+                  <ChatTrace
+                    message={m}
+                    active={isLoading && m.id === messages[messages.length - 1]?.id}
+                  />
                 </div>
-              ) : null}
-            </div>
+              );
+            })}
+            <div ref={messagesEndRef} />
           </div>
-        </div>
-      )}
+        )}
+      </section>
+      {!empty && <footer className="z-20 shrink-0 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6">{composer}</footer>}
     </div>
   );
 }

@@ -32,11 +32,9 @@ class AgentSConfig:
     enable_local_env: bool
     viewport_width: int
     viewport_height: int
-    ground_url: str
-    ground_model: str
+    # Coordinate space the vision model answers in; grounding runs on the Harness vision model.
     ground_width: int
     ground_height: int
-    ground_api_key: str
 
     @classmethod
     def from_env(cls) -> "AgentSConfig":
@@ -47,15 +45,9 @@ class AgentSConfig:
             enable_local_env=_env_bool("COMPUTER_USE_ENABLE_LOCAL_ENV", False),
             viewport_width=_env_int("COMPUTER_USE_VIEWPORT_WIDTH", 1280),
             viewport_height=_env_int("COMPUTER_USE_VIEWPORT_HEIGHT", 800),
-            ground_url=(os.getenv("COMPUTER_USE_GROUND_URL") or "").strip(),
-            ground_model=(os.getenv("COMPUTER_USE_GROUND_MODEL") or "ui-tars-1.5-7b").strip(),
             ground_width=_env_int("COMPUTER_USE_GROUND_WIDTH", 1920),
             ground_height=_env_int("COMPUTER_USE_GROUND_HEIGHT", 1080),
-            ground_api_key=(os.getenv("COMPUTER_USE_GROUND_API_KEY") or "").strip(),
         )
-
-    def grounding_enabled(self) -> bool:
-        return bool(self.ground_url)
 
 
 def get_engine() -> str:

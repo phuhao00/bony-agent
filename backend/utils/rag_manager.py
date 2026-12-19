@@ -60,9 +60,6 @@ try:
         "glm-4": 128000,
         "glm-4-flash": 128000,
         "glm-3-turbo": 128000,
-        # DeepSeek
-        "deepseek-chat": 128000,
-        "deepseek-reasoner": 128000,
         # Google Gemini
         "gemini-2.0-flash": 1048576,
         "gemini-2.0-flash-lite": 1048576,
@@ -152,32 +149,53 @@ class RAGManager:
             self.index = None
             return
 
+        # Embeddings have their own key; the chat key is never sent to the embedding endpoint.
+        if not get_embedding_config().get("api_key"):
+            logger.warning("Embedding API key not configured; knowledge-base retrieval is unavailable.")
+            self.index = None
+            return
+
         # 1. 配置 LLM（跟随当前供应商 / LLM_MODEL，避免硬编码 OpenAI 模型名）
         config = get_provider_config()
         target_model = get_rag_llm_model()
         _ensure_llamaindex_chat_model(target_model)
 
-        self.llm = OpenAI(
-            model=target_model,
-            api_key=self.api_key,
-            api_base=config.base_url,
-            temperature=0.1,
-            max_tokens=1024,
-        )
+        from llama_index.core.llms import CompletionResponse, CustomLLM, LLMMetadata
+        from llama_index.core.llms.callbacks import llm_completion_callback
+
+        from core.dsh_runtime import complete_text
+
+        class _HarnessLLM(CustomLLM):
+            """LlamaIndex LLM backed by one Harness sdk-minimal completion per call."""
+
+            @property
+            def metadata(self) -> LLMMetadata:
+                return LLMMetadata(model_name=target_model)
+
+            @llm_completion_callback()
+            def complete(self, prompt: str, formatted: bool = False, **kwargs: Any) -> CompletionResponse:
+                return CompletionResponse(text=complete_text(prompt))
+
+            @llm_completion_callback()
+            def stream_complete(self, prompt: str, formatted: bool = False, **kwargs: Any):
+                text = complete_text(prompt)
+                yield CompletionResponse(text=text, delta=text)
+
+        self.llm = _HarnessLLM()
         logger.info("RAG query LLM: provider=%s model=%s", config.name, target_model)
 
         # 2. 配置 Embedding
         embed_config = get_embedding_config()
         if embed_config["provider"] == "zhipu":
             langchain_embed = ZhipuAIEmbeddings(
-                api_key=embed_config["api_key"] or self.api_key,
+                api_key=embed_config["api_key"],
                 model=embed_config["model"]
             )
         else:
             # OpenAI 兼容网关（如 DashScope）不接受 tiktoken 分批后的整数 token 作 input，须传纯文本。
             from langchain_openai import OpenAIEmbeddings
             langchain_embed = OpenAIEmbeddings(
-                openai_api_key=embed_config["api_key"] or self.api_key,
+                openai_api_key=embed_config["api_key"],
                 openai_api_base=embed_config["base_url"],
                 model=embed_config["model"],
                 check_embedding_ctx_length=False,

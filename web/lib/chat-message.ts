@@ -22,6 +22,8 @@ export type LiveToolChip = {
   id: string;
   name: string;
   phase: "call" | "result";
+  ok?: boolean;
+  preview?: string;
 };
 
 export type ChatMessage = {
@@ -32,7 +34,6 @@ export type ChatMessage = {
   traceId?: string;
   trace?: TraceEntry[];
   recipeCards?: RecipeResultCard[];
-  completedAgents?: string[];
   participation?: ParticipationItem[];
   liveTools?: LiveToolChip[];
 };
@@ -41,4 +42,6 @@ export type ChatSessionSnapshot = {
   messages: ChatMessage[];
   input: string;
   updatedAt: string;
+  /** Conversation id; the backend keeps one native Harness session per id. */
+  threadId?: string;
 };

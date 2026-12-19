@@ -40,7 +40,7 @@ def auth_rejection_message(kind: str, model_name: str) -> str:
     )
 
 
-DEEPSEEK_TEXT_MODEL = "DeepSeek-Flash-1214"
+DEEPSEEK_MEDIA_LIMIT = "当前 DeepSeek 接入仅支持文本，没有图像或视频模型。"
 
 
 def deepseek_media_unavailable(kind: str) -> str:
@@ -53,9 +53,7 @@ def deepseek_media_unavailable(kind: str) -> str:
         "long_video": "长视频失败",
     }
     label = labels.get(kind, "出图或出视频失败")
-    return (
-        f"{label}：当前 DeepSeek 网关只有文本模型 {DEEPSEEK_TEXT_MODEL}，没有图像或视频模型。"
-    )
+    return f"{label}：{DEEPSEEK_MEDIA_LIMIT}"
 
 
 def missing_key_message(kind: str, model_name: str) -> str:
@@ -98,7 +96,7 @@ def user_visible_terminal_failure(content: str) -> str:
     if "unknown tool" in lower:
         return line
     if (
-        "http 401" in lower
+        "http 401" in lower or "http 503" in lower
         or "身份验证失败" in text
         or "密钥被供应商拒绝" in text
         or "密钥被拒" in text

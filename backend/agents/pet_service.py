@@ -8,13 +8,13 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Optional
 
-from agents.pet_router import PetRoute, classify_pet_route, pet_stage_from_care
+from agents.pet_router import classify_pet_route, pet_stage_from_care
 from agents.search_intent import looks_like_mandatory_web_lookup
 from agents.sse_adapter import format_sse_event
+from core.augmented_llm import stream_dsh_agent_events
 from core.companion_state import get_companion_state, patch_companion_state
 from core.llm_provider import (
     get_api_key,
-    get_chat_llm,
     get_current_model,
     get_ollama_model,
     get_provider_id,
@@ -88,36 +88,22 @@ def load_latest_perception() -> Optional[Dict[str, Any]]:
         return None
 
 
-def _build_system_prompt(
-    *,
-    companion: Dict[str, Any],
-    memory_context: str,
-    perception: Optional[Dict[str, Any]],
-) -> str:
+PET_THREAD_DEFAULT = "desktop-pet"
+
+
+def pet_conversation_id(thread_id: Optional[str]) -> str:
+    """All pet routes share one native Harness session per pet thread."""
+    return f"pet:{(thread_id or '').strip() or PET_THREAD_DEFAULT}"
+
+
+def _build_system_prompt(*, companion: Dict[str, Any]) -> str:
+    """Stable per pet. Mood, growth, perception and memory go into each turn's content."""
     persona = companion.get("persona") or {}
     pet = companion.get("pet") or {}
-    growth = companion.get("growth") or {}
-    mood = companion.get("mood") or {}
     name = pet.get("name") or persona.get("name") or "小助手"
-    stage = pet.get("stage") or pet_stage_from_care(int(pet.get("care_score") or 0))
-
-    perception_lines = ""
-    if perception:
-        perception_lines = (
-            f"\n感知上下文：前台应用={perception.get('foreground_app') or 'unknown'}，"
-            f"窗口标题={perception.get('foreground_title') or ''}，"
-            f"空闲秒数={perception.get('idle_seconds') or 0}，"
-            f"本地小时={perception.get('local_hour') or ''}。"
-        )
-        clip = perception.get("clipboard_preview")
-        if clip:
-            perception_lines += f"\n剪贴板预览（用户已授权）：{str(clip)[:200]}"
-
-    mem_block = f"\n相关记忆摘要：\n{memory_context}" if memory_context else ""
-
-    return f"""你是桌面宠物「{name}」，物种 {pet.get('species') or '光灵'}，成长阶段 {stage}，等级 {growth.get('level', 1)}。
+    return f"""你是桌面宠物「{name}」，物种 {pet.get('species') or '光灵'}。
 人格：{persona.get('traits') or '温暖、俏皮'}；语气：{persona.get('tone') or '友好简洁'}。
-当前心情：{mood.get('label') or 'neutral'}。{perception_lines}{mem_block}
+每条主人消息前可能带【本轮上下文】（成长、心情、感知、相关记忆），只对这一轮有效。
 
 你必须只输出一个 JSON 对象（不要 markdown 代码块），字段：
 - action: cheer_up | thinking | idle | celebrate | remind_drink | talking
@@ -186,73 +172,61 @@ def _prefetch_memory(query: str, tag_ids: List[str]) -> str:
         return ""
 
 
-def _messages_to_prompt(messages: List[Dict[str, str]], user_input: str) -> str:
-    parts: List[str] = []
-    for m in messages[-6:]:
-        role = m.get("role") or "user"
-        content = (m.get("content") or "").strip()
-        if content:
-            parts.append(f"{role}: {content}")
-    if user_input and (not parts or not parts[-1].endswith(user_input)):
-        parts.append(f"user: {user_input}")
-    return "\n".join(parts) if parts else user_input
+def _chat_turn_context(
+    companion: Dict[str, Any], memory_context: str, perception: Optional[Dict[str, Any]]
+) -> List[str]:
+    from agents.pet_tools_agent import perception_line
 
-
-async def _invoke_local_or_cloud(
-    *,
-    system: str,
-    user_text: str,
-    route: PetRoute,
-    streaming: bool,
-) -> AsyncIterator[str]:
-    from langchain_core.messages import HumanMessage, SystemMessage
-
-    if route == "local":
-        llm = get_chat_llm(temperature=0.8, streaming=streaming, provider_id="ollama")
-    else:
-        llm = get_chat_llm(temperature=0.7, streaming=streaming)
-
-    msgs = [SystemMessage(content=system), HumanMessage(content=user_text)]
-    if streaming:
-        async for chunk in llm.astream(msgs):
-            piece = getattr(chunk, "content", "") or ""
-            if piece:
-                yield str(piece)
-    else:
-        resp = await llm.ainvoke(msgs)
-        yield str(getattr(resp, "content", "") or "")
+    pet = companion.get("pet") or {}
+    growth = companion.get("growth") or {}
+    mood = companion.get("mood") or {}
+    stage = pet.get("stage") or pet_stage_from_care(int(pet.get("care_score") or 0))
+    lines = [
+        f"成长阶段 {stage}，等级 {growth.get('level', 1)}；当前心情：{mood.get('label') or 'neutral'}。",
+        perception_line(perception),
+    ]
+    clip = (perception or {}).get("clipboard_preview")
+    if clip:
+        lines.append(f"剪贴板预览（用户已授权）：{str(clip)[:200]}")
+    if memory_context:
+        lines.append(f"相关记忆摘要：\n{memory_context}")
+    return lines
 
 
 async def stream_pet_chat(
     *,
-    messages: List[Dict[str, str]],
     user_input: str,
+    messages: Optional[List[Dict[str, str]]] = None,
     perception: Optional[Dict[str, Any]] = None,
     force_agent: bool = False,
+    thread_id: Optional[str] = None,
 ) -> AsyncIterator[str]:
-    """Yield SSE lines for pet chat."""
+    """Yield SSE lines for pet chat.
+
+    Every route continues the pet's native Harness session, so only this
+    turn's input is sent. ``messages`` is used only to find that input when
+    ``user_input`` is empty.
+    """
+    from agents.pet_tools_agent import pet_turn_text
+
     text = (user_input or "").strip()
     if not text and messages:
         text = (messages[-1].get("content") or "").strip()
 
+    conversation = pet_conversation_id(thread_id)
     route = classify_pet_route(text, force_agent=force_agent)
     companion = get_companion_state()
     tag_ids = list(companion.get("memory_tag_ids") or [])
     mem_ctx = _prefetch_memory(text, tag_ids)
     perception_snapshot = perception or load_latest_perception()
-    system = _build_system_prompt(
-        companion=companion,
-        memory_context=mem_ctx,
-        perception=perception_snapshot,
-    )
 
     yield format_sse_event(
         {
             "type": "metadata",
             "route": route,
             "ollama_available": is_ollama_available(),
-            "provider": get_provider_id() if route != "local" else "ollama",
-            "model": get_ollama_model() if route == "local" else get_current_model(),
+            "provider": get_provider_id(),
+            "model": get_current_model(),
         }
     )
 
@@ -261,7 +235,7 @@ async def stream_pet_chat(
 
         async for line in _stream_via_agent(
             text,
-            messages,
+            conversation=conversation,
             tool_like=looks_like_pet_tools(text),
         ):
             yield line
@@ -271,7 +245,7 @@ async def stream_pet_chat(
     if route == "tools":
         async for line in _stream_via_pet_tools(
             text=text,
-            messages=messages,
+            conversation=conversation,
             companion=companion,
             memory_context=mem_ctx,
             perception=perception_snapshot,
@@ -283,14 +257,23 @@ async def stream_pet_chat(
     yield format_sse_event({"type": "pet_action", "action": "thinking"})
 
     buffer = ""
-    async for piece in _invoke_local_or_cloud(
-        system=system,
-        user_text=_messages_to_prompt(messages, text),
-        route=route,
-        streaming=True,
+    async for event in stream_dsh_agent_events(
+        system_prompt=_build_system_prompt(companion=companion),
+        user_text=pet_turn_text(text, _chat_turn_context(companion, mem_ctx, perception_snapshot)),
+        agent_id="companion",
+        tools=[],
+        conversation_id=conversation,
     ):
-        buffer += piece
-        yield format_sse_event({"type": "token", "content": piece})
+        if event["type"] == "token":
+            piece = str(event.get("content") or "")
+            buffer += piece
+            yield format_sse_event({"type": "token", "content": piece})
+        elif event["type"] == "final":
+            buffer = str(event.get("response") or buffer)
+        elif event["type"] == "error":
+            yield format_sse_event({"type": "error", "detail": event.get("detail")})
+            yield format_sse_event({"type": "done"})
+            return
 
     parsed = _parse_pet_json(buffer)
     yield format_sse_event({"type": "pet_response", **parsed})
@@ -381,8 +364,10 @@ async def _synthesize_pet_answer_from_prefetch(
     web_prefetch: str,
     companion: Dict[str, Any],
 ) -> str:
-    """Turn raw web search snippets into a short in-character pet reply."""
-    from langchain_core.messages import HumanMessage, SystemMessage
+    """Turn raw web search snippets into a short in-character pet reply (one sdk-minimal completion)."""
+    import asyncio
+
+    from core.dsh_runtime import complete_text
 
     pet = companion.get("pet") or {}
     persona = companion.get("persona") or {}
@@ -396,16 +381,14 @@ async def _synthesize_pet_answer_from_prefetch(
     )
     user = f"主人问：{user_input.strip()}\n\n【联网检索结果】\n{web_prefetch[:5000]}"
 
-    llm = get_chat_llm(temperature=0.35, streaming=False)
-    resp = await llm.ainvoke([SystemMessage(content=system), HumanMessage(content=user)])
-    text = str(getattr(resp, "content", "") or "").strip()
+    text = (await asyncio.to_thread(complete_text, user, system_prompt=system)).strip()
     return text[:800]
 
 
 async def _stream_via_pet_tools(
     *,
     text: str,
-    messages: List[Dict[str, str]],
+    conversation: str,
     companion: Dict[str, Any],
     memory_context: str,
     perception: Optional[Dict[str, Any]],
@@ -517,9 +500,9 @@ async def _stream_via_pet_tools(
             final = ""
 
     async for event in stream_pet_tools_chat(
-        messages=messages,
         user_input=text,
         companion=companion,
+        conversation_id=conversation,
         memory_context=memory_context,
         perception=perception,
         web_prefetch=web_prefetch,
@@ -612,18 +595,16 @@ def _strip_media_noise(text: str) -> str:
 
 async def _stream_via_agent(
     user_input: str,
-    messages: List[Dict[str, str]],
     *,
+    conversation: str,
     tool_like: bool = False,
 ) -> AsyncIterator[str]:
-    from agents.chat_request import ChatMessage, ChatPreferences, ChatRequest
+    from agents.chat_request import ChatPreferences, ChatRequest
     from agents.chat_service import create_chat_trace, stream_agent_chat
 
     req = ChatRequest(
-        messages=[ChatMessage(role=m.get("role", "user"), content=m.get("content", "")) for m in messages],
         input=user_input,
-        mode="multi",
-        graph_hint="auto",
+        thread_id=conversation,
         preferences=ChatPreferences(
             online_search_mode="smart",
             chat_knowledge_mode="smart",
@@ -634,9 +615,9 @@ async def _stream_via_agent(
     api_key = get_api_key() or ""
 
     handoff_msg = (
-        "正在用多 Agent 联网帮你查…"
+        "正在联网帮你查…"
         if tool_like
-        else "复杂任务已交给多 Agent 协作（含 MCP 工具）"
+        else "正在用工具帮你完成这个任务…"
     )
     yield format_sse_event(
         {
@@ -657,17 +638,7 @@ async def _stream_via_agent(
             final = (final + chunk)[-_buf_cap:]
             media_seen = (media_seen + chunk)[-_buf_cap:]
             yield format_sse_event({"type": "token", "content": chunk})
-        elif et == "decision":
-            nxt = str(event.get("next_agent") or "").strip()
-            if nxt and nxt != "FINISH":
-                yield format_sse_event(
-                    {
-                        "type": "agent_handoff",
-                        "trace_id": trace_id,
-                        "message": f"正在协调 {nxt}…",
-                    }
-                )
-        elif et in ("agent_result", "final"):
+        elif et == "final":
             extra = "\n" + str(event.get("content") or "")
             if event.get("media_url"):
                 extra += "\n" + str(event.get("media_url"))

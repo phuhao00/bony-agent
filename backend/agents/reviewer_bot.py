@@ -30,11 +30,6 @@ REVIEWER_SYSTEM_PROMPT = """你是一位资深的社交媒体内容主编和创�
 请保持专业、犀利但建设性的态度。你的目标是打造爆款内容。
 """
 
-def get_reviewer_executor(api_key: str):
-    """返回 executor (保持向后兼容)。"""
-    logger.info("Initializing Reviewer Agent executor via BaseAgent")
-    return get_reviewer_base_agent(api_key).get_executor(api_key)
-
 
 def get_reviewer_base_agent(api_key: str = ""):
     """返回 BaseAgent 实例 (供注册表和 Orchestrator 使用)"""

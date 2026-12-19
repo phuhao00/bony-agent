@@ -40,6 +40,8 @@ class PetChatRequestBody(BaseModel):
     input: Optional[str] = None
     perception: Optional[PetPerceptionContext] = None
     force_agent: bool = False
+    # Pet conversation id. Omitted means the default pet thread; turns continue its native session.
+    thread_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class PetContextBody(BaseModel):
@@ -67,6 +69,7 @@ async def api_pet_chat_stream(body: PetChatRequestBody) -> StreamingResponse:
                 user_input=body.input or "",
                 perception=perception,
                 force_agent=body.force_agent,
+                thread_id=body.thread_id,
             ):
                 yield line
         except Exception as exc:

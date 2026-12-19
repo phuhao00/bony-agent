@@ -43,8 +43,5 @@ def _build_agent(api_key: str = "") -> BaseAgent:
     logger.info("[image_sr_agent] built agent_id=%s tools=%d", AGENT_ID, len(agent.tools))
     return agent
 
-def get_image_sr_agent(api_key: str = ""):
-    return _build_agent(api_key).get_executor()
-
 def get_image_sr_base_agent(api_key: str = ""):
     return _build_agent(api_key)

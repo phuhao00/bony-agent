@@ -36,6 +36,13 @@ def test_enrich_image_prompt_contains_anti_slop():
     assert "hero" in out.lower()
 
 
+def test_enrich_image_prompt_preserves_general_illustration_brief():
+    brief = "画一只在窗台晒太阳的橘猫"
+    assert enrich_image_prompt(brief) == brief
+    web_brief = "做一个 SaaS 落地页首屏视觉"
+    assert "BANNED" in enrich_image_prompt(web_brief)
+
+
 def test_enrich_video_prompt_contains_cinematic_rules():
     brief = "15秒产品宣传片"
     out = enrich_video_prompt(brief, ref_image_context="hero image warm palette")

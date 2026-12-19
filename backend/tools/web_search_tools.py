@@ -1,5 +1,5 @@
 """
-Unified web search for multi-agent paths.
+Unified web search for the Harness tool bridge.
 
 MCP DuckDuckGo preset first, then built-in DuckDuckGo HTML fallback.
 """
@@ -97,7 +97,7 @@ def execute_web_search_sync(
     region: str = "",
 ) -> str:
     """
-    Core search used by LangChain tool and orchestrator pre-flight injection.
+    Core search used by the LangChain tool.
     """
     q = (query or "").strip()
     if not q:

@@ -343,26 +343,15 @@ SVG 预览（前 3000 字符）：
 请输出 motion.css 代码。"""
 
     try:
-        pid = get_provider_id()
-        key = get_api_key(pid)
-        if not key:
-            # fallback to alibaba
-            pid = "alibaba"
-            key = get_api_key(pid)
-        cfg = PROVIDERS.get(pid) or PROVIDERS["alibaba"]
-        model = cfg.default_model
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from core.llm_provider import get_chat_llm
 
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.7,
-            max_tokens=4096,
-        )
-        css = resp.choices[0].message.content or ""
+        llm = get_chat_llm(temperature=0.7)
+        resp = llm.invoke([
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=user_prompt),
+        ])
+        css = str(getattr(resp, "content", "") or "")
         css = _sanitize_motion_css(css)
         # Final safety check: the showcase builder rejects any CSS that still
         # contains a prefers-reduced-motion media query.

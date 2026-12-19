@@ -34,7 +34,7 @@
 | ------------- | --------------------------------------------------- |
 | 前端          | Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 |
 | 后端 (主)     | Python 3.10+ + FastAPI + LangChain 工具层           |
-| AI Runtime    | **DeepSeek Harness**（默认；`AI_RUNTIME=legacy` 回退 LangGraph ReAct） |
+| AI Runtime    | **DeepSeek Harness**（唯一运行时；LangGraph / LangServe / ChatOpenAI 已删除） |
 | 后端 (高并发) | Go 1.22+ + gRPC + Worker Pool + 令牌桶限流          |
 | 后端 (安全)   | Rust + Tokio + Tonic + nom 二进制解析               |
 | 跨服务通信    | gRPC + Protocol Buffers + mTLS                      |
@@ -47,10 +47,13 @@
 
 - 入口：`backend/core/dsh_runtime.py`、`backend/core/dsh_chat_model.py`、`backend/core/augmented_llm.py`
 - 一次性补全：`get_chat_llm()` → `DshChatModel` → `sdk-minimal`
-- Agent 回合：`BaseAgent` / ChatGraph → DSH `sdk` profile + MCP 工具
+- Agent 回合：`BaseAgent.arun` = 一次 DSH `sdk` 回合 + MCP allow list（子类只提供 prompt 和工具）
 - 工具桥：`services/bony_tools_mcp_server.py`（端口 `BONY_TOOLS_MCP_PORT`，默认 36850）
 - SDK 源码：`vendor/deepseek-harness-sdk/`；运行时二进制通过 `DSH_BIN` 或 runtime wheel 提供
-- 紧急回滚：`AI_RUNTIME=legacy`（ChatOpenAI + LangGraph `create_react_agent`）
+- 没有回滚运行时：`AI_RUNTIME` 只能是 `dsh`，LangGraph / LangServe / ChatOpenAI 已删除
+- 多轮会话：历史只存在 Harness 原生会话（`storage/dsh-home/sessions`）。前端每个对话一个 `thread_id`（`web-<uuid>`），每轮只发本轮 `input`；能力切换时进程 `resume_session` 续接同一会话。桌宠用 `pet:<thread_id>`。详见 `docs/DSH_AI_RUNTIME.md`「原生会话」
+- 视觉 / 一次性补全：`run_vision_completion`、`complete_text` 都走 `sdk-minimal`；Web `/api/chat` 是一次性补全代理
+- 主对话：`/agent/chat/stream` 一次请求 = 一次 Harness 回合（`agents/chat_service.py`）。没有 IntentRouter、orchestrator、planning 图、graph_selected；选中的能力只决定本轮受限工具集（`agents/chat_toolsets.py`，未选能力用 `creative_agent` 工具集）。trace kind 为 `harness_turn`，事件为 `turn_start / text / tool_call / tool_result / turn_end`，读取接口 `GET /agent/traces/{id}`。下文的 Router / Orchestrator / Planning 章节是历史设计，代码已删除。
 
 ---
 
@@ -1253,12 +1256,10 @@ POST /config/provider
 | `POST /connectors/browser/start`                     | 启动浏览器登录                                |
 | `POST /connectors/browser/status`                    | 查询浏览器登录状态                            |
 | `POST /connectors/browser/cancel`                    | 取消浏览器登录                                |
-| **多 Agent 协作**                                    |                                               |
-| `GET /multi-agent/agents`                            | 列出可用 Agent                                |
-| `POST /multi-agent/invoke`                           | 同步调用多 Agent                              |
-| `POST /multi-agent/stream`                           | 流式调用多 Agent                              |
-| `GET /multi-agent/traces`                            | 获取执行追踪列表                              |
-| `GET /multi-agent/traces/{id}`                       | 获取单条追踪详情                              |
+| **主对话（Harness）**                                |                                               |
+| `POST /agent/chat/stream`                            | 一次 Harness 回合（SSE），带 `thread_id` 续接原生会话 |
+| `POST /agent/chat/invoke`                            | 同上，非流式                                  |
+| `GET /agent/traces/{id}`                             | 获取 `harness_turn` 追踪（`/multi-agent/*` 已删除） |
 | **Computer Use**                                     |                                               |
 | `POST /computer-use/run`                             | 执行浏览器自动化任务                          |
 | **定时调度**                                         |                                               |

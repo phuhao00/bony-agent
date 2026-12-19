@@ -1,8 +1,9 @@
 """
-Agent 注册表 (Agent Registry)
+工具集注册表 (tool bundle registry)
 
-全局单例注册表，管理所有可用 Agent 的注册、查询和生命周期。
-Orchestrator 和 Router 通过此注册表获取 Agent 信息。
+全局单例，保存每个工具集（系统提示词 + 工具列表）的工厂和缓存。
+主对话在一次 Harness 回合开始时按能力读取其中一个工具集；这里没有路由、
+编排或 Agent 协作。
 """
 
 import threading
@@ -120,17 +121,6 @@ class AgentRegistry:
         logger.debug("[registry] list_all() returned %d agents", len(result))
         return result
 
-    def get_by_capability(self, capability: str) -> List[str]:
-        """按能力标签检索 Agent ID"""
-        with self._lock:
-            result = [
-                e.agent_id
-                for e in self._entries.values()
-                if capability in e.capabilities
-            ]
-        logger.debug("[registry] get_by_capability('%s') → %s", capability, result)
-        return result
-
     def has(self, agent_id: str) -> bool:
         with self._lock:
             return agent_id in self._entries
@@ -160,3 +150,46 @@ class AgentRegistry:
             for entry in self._entries.values():
                 entry._instance = None
             logger.info("[registry] invalidated all agents (%d)", len(self._entries))
+
+
+def register_active_agents() -> AgentRegistry:
+    """Single set of application tool bundles shared by FastAPI and standalone MCP."""
+    from agents import (
+        bot,
+        general_agent,
+        reviewer_bot,
+        video_editor_agent,
+        opencut_agent,
+        image_edit_agent,
+        image_sr_agent,
+        image_hd_agent,
+        long_video_agent,
+        copywriter_agent,
+        script_writer_agent,
+        trend_analyst_agent,
+        short_drama_agent,
+        podcast_agent,
+        music_agent,
+    )
+
+    registry = AgentRegistry()
+    for module, factory in (
+        (bot, bot.get_media_base_agent),
+        (general_agent, general_agent.get_creative_base_agent),
+        (reviewer_bot, reviewer_bot.get_reviewer_base_agent),
+        (video_editor_agent, video_editor_agent.get_video_editor_base_agent),
+        (opencut_agent, opencut_agent.get_opencut_base_agent),
+        (image_edit_agent, image_edit_agent.get_image_edit_base_agent),
+        (image_sr_agent, image_sr_agent.get_image_sr_base_agent),
+        (image_hd_agent, image_hd_agent.get_image_hd_base_agent),
+        (long_video_agent, long_video_agent.get_long_video_base_agent),
+        (copywriter_agent, copywriter_agent.get_copywriter_base_agent),
+        (script_writer_agent, script_writer_agent.get_script_writer_base_agent),
+        (trend_analyst_agent, trend_analyst_agent.get_trend_analyst_base_agent),
+        (short_drama_agent, short_drama_agent.get_short_drama_base_agent),
+        (podcast_agent, podcast_agent.get_podcast_base_agent),
+        (music_agent, music_agent.get_music_base_agent),
+    ):
+        if not registry.has(module.AGENT_ID):
+            registry.register(module.AGENT_ID, factory, module.AGENT_DESCRIPTION, module.AGENT_CAPABILITIES)
+    return registry

@@ -7,14 +7,13 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from openai import OpenAI
-
-from core.llm_provider import resolve_vision_credentials
+from core.dsh_runtime import run_vision_completion
+from core.llm_provider import deepseek_vision_model
 from utils.logger import setup_logger
 
 logger = setup_logger("native_use_planner")
 
-_NATIVE_PLANNER_SYSTEM = """你是 macOS 桌面 GUI 自动化 Worker（使用通义 Qwen-VL 视觉理解）。
+_NATIVE_PLANNER_SYSTEM = """你是 macOS 桌面 GUI 自动化 Worker（根据截图做视觉理解）。
 根据用户目标、目标应用、前台应用、历史步骤、操作手册与当前屏幕截图，只输出 **一个** JSON 动作（不要 Markdown、不要解释）。
 
 ## 坐标系（重要）
@@ -148,16 +147,14 @@ def plan_native_action(
     screen_height: int = 0,
 ) -> Tuple[Dict[str, Any], str, str]:
     """Returns (action, plan_label, planner_raw)."""
-    _pid, model, key, cfg = resolve_vision_credentials()
+    model = deepseek_vision_model()
     logger.info(
-        "Native planner step=%s provider=%s model=%s key=%s screenshot=%sB",
+        "Native planner step=%s model=%s screenshot=%sB",
         step_index + 1,
-        _pid,
-        model,
-        "yes" if key else "no",
+        model or "<none>",
         len(screenshot_png),
     )
-    if not key or not screenshot_png:
+    if not model or not screenshot_png:
         action = _heuristic_action(goal=goal, step_index=step_index, history=history)
         plan = format_action_plan(action)
         return action, f"heuristic · {plan}", ""
@@ -201,24 +198,9 @@ def plan_native_action(
 
     raw = ""
     try:
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _NATIVE_PLANNER_SYSTEM},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                        {"type": "text", "text": user_text},
-                    ],
-                },
-            ],
-            max_tokens=512,
-            temperature=0.2,
-            timeout=45,
+        raw = run_vision_completion(
+            user_text, [f"data:image/png;base64,{b64}"], system_prompt=_NATIVE_PLANNER_SYSTEM
         )
-        raw = resp.choices[0].message.content or ""
         action = _extract_json_object(raw) or {"action": "wait", "ms": 1200, "reason": "等待界面响应"}
     except Exception as exc:
         logger.warning("Native vision planner failed: %s", exc)

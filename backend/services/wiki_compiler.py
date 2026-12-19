@@ -228,8 +228,8 @@ def _source_refs_from_trace(trace: Dict[str, Any]) -> List[str]:
 def _trace_entities(trace: Dict[str, Any]) -> List[Dict[str, str]]:
     metadata = trace.get("metadata") or {}
     entities: List[Dict[str, str]] = []
-    for agent in metadata.get("completed_agents") or []:
-        entities.append({"type": "agent", "name": str(agent)})
+    for tool in metadata.get("tools_used") or []:
+        entities.append({"type": "tool", "name": str(tool)})
     if trace.get("kind"):
         entities.append({"type": "trace_kind", "name": str(trace.get("kind"))})
     for key in ("platform", "target_platform", "provider", "model"):

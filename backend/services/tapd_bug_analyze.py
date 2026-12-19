@@ -199,51 +199,21 @@ def _call_vision_json(
     image_paths: list[Path],
     extra_context: str = "",
 ) -> dict[str, Any]:
-    from openai import OpenAI
-    from core.llm_provider import resolve_vision_credentials
-
-    provider_id, model, key, cfg = resolve_vision_credentials()
-    if not key:
-        return {
-            "ok": False,
-            "error": (
-                "视觉模型 API Key 未配置。"
-                "通义 Qwen 请设置 ALIBABA_API_KEY 或 DASHSCOPE_API_KEY，"
-                "或在设置中将 LLM_VISION_PROVIDER 设为 alibaba。"
-            ),
-        }
+    from core.dsh_runtime import run_vision_completion
+    from core.llm_provider import LLMAccessError, deepseek_vision_model
 
     if not image_paths:
         return {"ok": False, "error": "没有可分析的图片帧"}
 
-    content: list[dict[str, Any]] = []
-    for p in image_paths:
-        if p.exists():
-            content.append(
-                {"type": "image_url", "image_url": {"url": _image_to_data_uri(p)}}
-            )
-
+    images = [_image_to_data_uri(p) for p in image_paths if p.exists()]
     prompt = _VISION_PROMPT
     if extra_context.strip():
         prompt += f"\n\n补充上下文：{extra_context.strip()}"
 
-    content.append({"type": "text", "text": prompt})
-
+    model = deepseek_vision_model()
     try:
-        client = OpenAI(api_key=key, base_url=cfg.base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": content}],
-            max_tokens=2000,
-            temperature=0,
-        )
-        raw = resp.choices[0].message.content or ""
-        logger.info(
-            "[tapd] vision provider=%s model=%s raw=%s",
-            provider_id,
-            model,
-            repr(raw[:120]),
-        )
+        raw = run_vision_completion(prompt, images)
+        logger.info("[tapd] vision model=%s raw=%s", model, repr(raw[:120]))
         parsed = _parse_json(raw)
         if not parsed.get("title") and not parsed.get("description"):
             return {
@@ -261,6 +231,8 @@ def _call_vision_json(
             "model": model,
             "raw": raw,
         }
+    except LLMAccessError as e:
+        return {"ok": False, "error": e.safe_message}
     except Exception as e:
         logger.error("vision analyze failed: %s", e, exc_info=True)
         return {"ok": False, "error": f"视觉分析失败：{str(e)[:200]}"}

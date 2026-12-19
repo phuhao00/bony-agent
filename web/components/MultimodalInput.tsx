@@ -37,6 +37,8 @@ type Props = {
   className?: string;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
+  suggestionListId?: string;
+  activeSuggestionId?: string;
 };
 
 const ALLOWED_EXT = new Set([
@@ -145,6 +147,8 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
       className = "",
       inputRef: externalRef,
       disabled = false,
+      suggestionListId,
+      activeSuggestionId,
     },
     ref,
   ) {
@@ -258,7 +262,7 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
         )}
 
         {files.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-4 pb-2 pt-3">
+          <div className="chat-attachments flex flex-wrap gap-2 px-4 pb-2 pt-3">
             {files.map((f) => (
               <FileBadge key={f.id} file={f} onRemove={() => removeFile(f.id)} />
             ))}
@@ -278,6 +282,10 @@ const MultimodalInput = forwardRef<MultimodalInputHandle, Props>(
             rows={rows}
             disabled={disabled}
             aria-disabled={disabled}
+            aria-label={placeholder}
+            aria-controls={suggestionListId}
+            aria-autocomplete={suggestionListId ? "list" : undefined}
+            aria-activedescendant={activeSuggestionId}
             className="chat-composer-input chat-placeholder-high-contrast min-h-[3rem] w-full resize-none bg-transparent px-4 py-3 text-[15px] leading-relaxed text-neutral-900 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             value={value}
             placeholder={placeholder}

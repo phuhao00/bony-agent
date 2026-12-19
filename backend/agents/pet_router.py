@@ -8,7 +8,7 @@ from typing import Literal
 from agents.search_intent import looks_like_mandatory_web_lookup
 from core.llm_provider import is_ollama_available
 
-PetRoute = Literal["local", "cloud", "tools", "agent"]
+PetRoute = Literal["cloud", "tools", "agent"]
 
 # Full agent: multi-step media / publish / planning / heavy codegen
 _AGENT_KEYWORDS = (
@@ -88,7 +88,7 @@ def looks_like_media_generation(text: str) -> bool:
 
 
 def looks_like_pet_tools(text: str) -> bool:
-    """Queries that need tools (web / RAG / memory / MCP) but not full multi-agent."""
+    """Queries that need tools (web / RAG / memory / MCP) but not a full agent turn."""
     t = (text or "").strip()
     if not t:
         return False
@@ -99,7 +99,7 @@ def looks_like_pet_tools(text: str) -> bool:
 
 
 def looks_like_pet_agent(text: str) -> bool:
-    """Complex tasks that should use the full creative / orchestrator agent stack."""
+    """Complex tasks that should use a full Harness tool turn."""
     t = (text or "").strip()
     if not t:
         return False
@@ -121,17 +121,12 @@ def classify_pet_route(text: str, *, force_agent: bool = False) -> PetRoute:
         return "agent"
 
     t = (text or "").strip()
-    if not t:
-        return "local" if is_ollama_available() else "cloud"
-
     if looks_like_pet_agent(t):
         return "agent"
 
     if looks_like_pet_tools(t):
         return "tools"
 
-    if is_ollama_available():
-        return "local"
     return "cloud"
 
 
